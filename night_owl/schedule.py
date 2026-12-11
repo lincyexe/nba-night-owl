@@ -52,6 +52,8 @@ def load_games(path):
         raise ScheduleError(f"{path} : fichier introuvable.") from None
     except json.JSONDecodeError as error:
         raise ScheduleError(f"{path} : JSON invalide (ligne {error.lineno}).") from None
+    except RecursionError:
+        raise ScheduleError(f"{path} : JSON invalide (structure trop imbriquée).") from None
     except (OSError, UnicodeDecodeError) as error:
         raise ScheduleError(f"{path} : lecture impossible ({error}).") from None
 
@@ -88,7 +90,12 @@ def _parse_start(path, label, value):
         raise error from None
     start = naive.replace(tzinfo=NEW_YORK)
     # A time skipped by the spring change does not survive a round trip via UTC.
-    if start.astimezone(timezone.utc).astimezone(NEW_YORK).replace(tzinfo=None) != naive:
+    # An ambiguous autumn time (01:30 twice) keeps its first occurrence (fold=0).
+    try:
+        round_trip = start.astimezone(timezone.utc).astimezone(NEW_YORK).replace(tzinfo=None)
+    except OverflowError:
+        raise error from None
+    if round_trip != naive:
         raise ScheduleError(
             f"{path} : {label}, \"debut\" {value} n'existe pas à New York (changement d'heure)."
         )

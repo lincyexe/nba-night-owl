@@ -76,7 +76,7 @@ def format_night(games, day):
 
 
 def run_tonight(args, now):
-    day = parse_day(args.date) if args.date else now.astimezone(PARIS).date()
+    day = parse_day(args.date) if args.date is not None else now.astimezone(PARIS).date()
     games = load_games(CALENDAR_PATH)
     print(format_night(games_of_night(games, day), day))
     return 0

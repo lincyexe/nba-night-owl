@@ -97,6 +97,12 @@ def test_extreme_date_is_exit_1_without_traceback(tmp_path):
     assert "Traceback" not in result.stderr
 
 
+def test_empty_date_is_rejected(tmp_path):
+    result = run_cli(["ce-soir", "--date="], make_project(tmp_path))
+    assert result.returncode == 1
+    assert "date invalide" in result.stderr
+
+
 def test_compact_date_is_rejected(tmp_path):
     # date.fromisoformat alone would accept 20270120.
     result = run_cli(["ce-soir", "--date", "20270120"], make_project(tmp_path))

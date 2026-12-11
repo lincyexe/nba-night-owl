@@ -124,6 +124,18 @@ def test_bad_start_format_is_a_clear_error(debut, tmp_path):
         load_games(write_calendar(tmp_path, [game(debut=debut)]))
 
 
+def test_start_at_end_of_time_is_a_clear_error(tmp_path):
+    with pytest.raises(ScheduleError, match="m1"):
+        load_games(write_calendar(tmp_path, [game(debut="9999-12-31T23:59")]))
+
+
+def test_deeply_nested_json_is_a_clear_error(tmp_path):
+    path = tmp_path / "calendrier.json"
+    path.write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+    with pytest.raises(ScheduleError, match="JSON invalide"):
+        load_games(path)
+
+
 def test_start_in_new_york_dst_gap_is_rejected(tmp_path):
     # 02:30 does not exist in New York on 14/03/2027 (clocks jump to 03:00).
     with pytest.raises(ScheduleError, match="n'existe pas à New York"):
