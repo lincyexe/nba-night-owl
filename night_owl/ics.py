@@ -5,6 +5,7 @@ carries a display alarm 15 minutes before the start (the chief's correction
 to the step 3 plan). Only the calendar is read: no score can get in.
 """
 
+import unicodedata
 from datetime import timezone
 
 from night_owl.sleep import LIVE_VERDICT, estimated_end, verdict
@@ -12,12 +13,19 @@ from night_owl.sleep import LIVE_VERDICT, estimated_end, verdict
 UTC_FORMAT = "%Y%m%dT%H%M%SZ"
 MAX_LINE_OCTETS = 75
 REMINDER = "-PT15M"
+UNSAFE_CATEGORIES = {"Cc", "Cs", "Zl", "Zp"}  # controls, lone surrogates, line/paragraph separators
 
 
 def escape_text(value):
-    """Escape a TEXT value: backslash, semicolon, comma and any line break."""
+    """Escape a TEXT value: backslash, semicolon, comma and line breaks.
+
+    Any other control character or Unicode line/paragraph separator (\\x85,
+    \\u2028, \\x0b, \\x00...) becomes a space: RFC 5545 forbids them in TEXT and
+    some readers would split the line there.
+    """
     value = value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
-    return value.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
+    value = value.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
+    return "".join(" " if unicodedata.category(char) in UNSAFE_CATEGORIES else char for char in value)
 
 
 def fold_line(line):

@@ -144,7 +144,7 @@ def test_no_score_in_the_calendar_file(tmp_path, monkeypatch, capsys):
     project(tmp_path, monkeypatch)
     run(capsys, "--date", "2027-01-20", "--ics", "soiree.ics")
     content = ics(tmp_path)
-    assert "187" not in content and "143" not in content
+    assert "187" not in content and "143" not in content and "44" not in content
 
 
 def test_without_ics_nothing_is_written(tmp_path, monkeypatch, capsys):
@@ -182,3 +182,48 @@ def test_unwritable_ics_is_a_clear_error(tmp_path, monkeypatch, capsys):
     assert err == "réglages par défaut utilisés\nErreur : soiree.ics : écriture impossible.\n"
     assert out == ""
     assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".")] == []
+
+
+def test_every_live_game_gets_its_event_and_reminder(tmp_path, monkeypatch, capsys):
+    second = {**CALENDAR[0], "id": "m9", "debut": "2027-01-20T13:30", "domicile": "Nets",
+              "exterieur": "Bucks"}
+    project(tmp_path, monkeypatch, calendar=[CALENDAR[0], CALENDAR[1], second])
+    code, _, err = run(capsys, "--date", "2027-01-20", "--ics", "soiree.ics")
+    assert code == 0, err
+    lines = unfolded_lines(ics(tmp_path))
+    assert lines.count("BEGIN:VEVENT") == 2 and lines.count("BEGIN:VALARM") == 2
+    assert lines.count("TRIGGER:-PT15M") == 2
+    assert "UID:m1@night-owl" in lines and "UID:m9@night-owl" in lines
+    assert "UID:m2@night-owl" not in lines
+    assert "DESCRIPTION:Bucks @ Nets dans 15 minutes" in lines
+
+
+def test_game_across_the_paris_summer_time_change(tmp_path, monkeypatch, capsys):
+    # 27/03/2027 20:00 New York = 28/03 00:00Z; Paris changes time at 01:00Z.
+    game = {"id": "d1", "debut": "2027-03-27T20:00", "domicile": "Heat", "exterieur": "Bulls"}
+    project(tmp_path, monkeypatch, calendar=[game])
+    (tmp_path / "reglages.json").write_text(json.dumps({
+        "reveil": {d: "12:00" for d in ("lundi", "mardi", "mercredi", "jeudi", "vendredi",
+                                         "samedi", "dimanche")},
+        "sommeil_min_heures": 1}), encoding="utf-8")
+    code, _, err = run(capsys, "--date", "2027-03-27", "--ics", "soiree.ics")
+    assert code == 0, err
+    lines = unfolded_lines(ics(tmp_path))
+    assert "DTSTART:20270328T000000Z" in lines
+    assert "DTEND:20270328T023000Z" in lines
+
+
+@pytest.mark.parametrize("bad", ["\u2028", "\x85", "\x0b", "\x0c", "\x00", "\u2029", "\x1b"])
+def test_control_and_unicode_line_breaks_never_reach_the_file(bad, tmp_path, monkeypatch, capsys):
+    calendar = [{**CALENDAR[0], "id": f"x{bad}END:VEVENT", "domicile": f"Kni{bad}cks",
+                 "diffusion": f"beIN{bad}Sports"}]
+    project(tmp_path, monkeypatch, calendar=calendar)
+    code, _, err = run(capsys, "--date", "2027-01-20", "--ics", "soiree.ics")
+    assert code == 0, err
+    content = ics(tmp_path)
+    assert bad not in content
+    lines = unfolded_lines(content)
+    assert len(content.replace("\r\n ", "").splitlines()) == len(lines)
+    assert lines.count("END:VEVENT") == 1
+    assert "UID:x END:VEVENT@night-owl" in lines
+    assert "SUMMARY:Celtics @ Kni cks" in lines
