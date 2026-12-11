@@ -242,11 +242,14 @@ def test_hostile_away_team_with_quotes_and_style_end_is_escaped(tmp_path, monkey
     assert html.count("</style>") == 1 and "<img" not in html
 
 
-def test_null_byte_in_out_is_a_clear_error(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize("name", ["a\x00b.html", "\udcff.html", "a\nb.html", "a\x1bb.html"])
+def test_unprintable_out_name_is_refused_without_echo(name, tmp_path, monkeypatch, capsys):
     project(tmp_path, monkeypatch)
-    code, _, err, _ = run_page(capsys, "--date", "2027-01-20", "--out", "a\x00b.html")
+    code, out, err, browser = run_page(capsys, "--date", "2027-01-20", "--out", name)
     assert code == 1
-    assert err == 'Erreur : fichier de sortie invalide "a\x00b.html", il doit finir par .html.\n'
+    assert err == "Erreur : fichier de sortie invalide : nom illisible.\n"
+    assert out == "" and browser.urls == []
+    assert [p.name for p in tmp_path.iterdir()] == ["data"]
 
 
 def test_out_with_spaces_and_url_characters_opens_the_right_file(tmp_path, monkeypatch, capsys):

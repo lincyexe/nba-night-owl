@@ -6,6 +6,7 @@ User-facing errors go to stderr with exit code 1, never as a traceback.
 import argparse
 import re
 import sys
+import unicodedata
 import webbrowser
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -117,11 +118,26 @@ def format_night(games, day, settings=None):
     return "\n".join(lines)
 
 
-def parse_ics_path(text):
-    """Only a real `.ics` file name: never overwrite the calendar or the settings."""
-    if not text.endswith(".ics") or Path(text).name == ".ics" or "\x00" in text:
-        raise UsageError(f"fichier agenda invalide \"{text}\", il doit finir par .ics.")
+def _printable_name(text):
+    """False for a file name that cannot be printed safely: not UTF-8, or control characters."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return all(unicodedata.category(char) not in ("Cc", "Zl", "Zp") for char in text)
+
+
+def _output_path(text, suffix, kind):
+    """Only a real `<name><suffix>` file: never overwrite the calendar or the settings."""
+    if not _printable_name(text):  # never echo it: printing it could crash or garble the terminal
+        raise UsageError(f"{kind} invalide : nom illisible.")
+    if not text.endswith(suffix) or Path(text).name == suffix:
+        raise UsageError(f"{kind} invalide \"{text}\", il doit finir par {suffix}.")
     return Path(text)
+
+
+def parse_ics_path(text):
+    return _output_path(text, ".ics", "fichier agenda")
 
 
 def run_tonight(args, now):
@@ -187,14 +203,11 @@ def run_refresh(args, now, opener):
 
 
 def parse_page_path(text):
-    """Only a real `.html` file name: never overwrite the calendar or the settings."""
-    if not text.endswith(".html") or Path(text).name == ".html" or "\x00" in text:
-        raise UsageError(f"fichier de sortie invalide \"{text}\", il doit finir par .html.")
-    return Path(text)
+    return _output_path(text, ".html", "fichier de sortie")
 
 
 def _update_time(path):
-    """Last `maj` (calendar modification time) in Paris, or None if unreadable."""
+    """Last `maj` (modification time of a data file) in Paris, or None if unreadable."""
     try:
         return datetime.fromtimestamp(path.stat().st_mtime, PARIS)
     except (OSError, OverflowError, ValueError):

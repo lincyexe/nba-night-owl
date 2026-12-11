@@ -155,7 +155,7 @@ def test_without_ics_nothing_is_written(tmp_path, monkeypatch, capsys):
     assert not list(tmp_path.glob("*.ics"))
 
 
-@pytest.mark.parametrize("target", ["data/calendrier.json", "", ".", "x.txt", ".ics", "a\x00b.ics"])
+@pytest.mark.parametrize("target", ["data/calendrier.json", "", ".", "x.txt", ".ics"])
 def test_ics_must_be_an_ics_file(target, tmp_path, monkeypatch, capsys):
     project(tmp_path, monkeypatch)
     before = (tmp_path / "data" / "calendrier.json").read_text(encoding="utf-8")
@@ -227,3 +227,13 @@ def test_control_and_unicode_line_breaks_never_reach_the_file(bad, tmp_path, mon
     assert lines.count("END:VEVENT") == 1
     assert "UID:x END:VEVENT@night-owl" in lines
     assert "SUMMARY:Celtics @ Kni cks" in lines
+
+
+@pytest.mark.parametrize("name", ["a\x00b.ics", "\udcff.ics", "a\nb.ics"])
+def test_unprintable_ics_name_is_refused_without_echo(name, tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch)
+    code, out, err = run(capsys, "--date", "2027-01-20", "--ics", name)
+    assert code == 1
+    assert err == "Erreur : fichier agenda invalide : nom illisible.\n"
+    assert out == ""
+    assert [p.name for p in tmp_path.iterdir()] == ["data"]

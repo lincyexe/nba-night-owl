@@ -230,7 +230,10 @@ def test_missing_calendar_is_a_clear_error(tmp_path, monkeypatch, capsys):
     project(tmp_path, monkeypatch, calendar=None)
     code, _, err = run(capsys, "--date", "2027-01-21")
     assert code == 1
-    assert err.startswith("Erreur : data/calendrier.json : fichier introuvable.")
+    assert err == (
+        'Erreur : data/calendrier.json : fichier introuvable. Lancer "python3 -m night_owl maj" '
+        "pour télécharger les matchs, ou copier data/exemple/calendrier.json.\n"
+    )
     assert not (tmp_path / "brief.html").exists()
 
 
@@ -259,3 +262,80 @@ def test_unwritable_brief_is_a_clear_error(tmp_path, monkeypatch, capsys):
     assert code == 1
     assert err == "Erreur : brief.html : écriture impossible.\n"
     assert out == ""
+
+
+def test_unprintable_out_name_is_refused_without_echo(tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch)
+    code, out, err = run(capsys, "--date", "2027-01-21", "--out", "\udcff.html")
+    assert code == 1
+    assert err == "Erreur : fichier de sortie invalide : nom illisible.\n"
+    assert out == ""
+    assert [p.name for p in tmp_path.iterdir()] == ["data"]
+
+
+def test_unreadable_results_is_a_clear_error(tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch, results=None)
+    (tmp_path / "data" / "resultats.json").mkdir()
+    code, _, err = run(capsys, "--date", "2027-01-21")
+    assert code == 1
+    assert err == "Erreur : data/resultats.json : lecture impossible.\n"
+
+
+def test_empty_results_means_every_game_is_postponed(tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch, results=[])
+    code, out, _ = run(capsys, "--date", "2027-01-21")
+    assert code == 0
+    assert out == "Brief écrit : brief.html (0 serré, 0 sans suspense, 5 reportés).\n"
+    assert {label for _, label in cards(brief(tmp_path))} == {"match reporté"}
+
+
+def test_result_id_with_spaces_matches_its_game(tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch, calendar=[CALENDAR[0]], results=[{**RESULTS[0], "id": "  g1 "}])
+    run(capsys, "--date", "2027-01-21")
+    assert cards(brief(tmp_path)) == [("Celtics @ Knicks", "sans suspense")]
+
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [b'[{"id": "g1", "points_domicile": 187, ', b"[\xff]", b'[{"id": "g1", "points_domicile": 187, \xff}]'],
+)
+def test_broken_results_file_never_quotes_a_score(raw, tmp_path, monkeypatch, capsys):
+    project(tmp_path, monkeypatch, results=None)
+    (tmp_path / "data" / "resultats.json").write_bytes(raw)
+    code, out, err = run(capsys, "--date", "2027-01-21")
+    assert code == 1
+    assert err == "Erreur : data/resultats.json : JSON invalide.\n"
+    assert_no_score(out + err)
+
+
+def test_hostile_away_team_with_quotes_is_escaped(tmp_path, monkeypatch, capsys):
+    calendar = [{**CALENDAR[0], "exterieur": '<img src=x onerror="alert(1)">'}]
+    project(tmp_path, monkeypatch, calendar=calendar, results=[RESULTS[0]])
+    run(capsys, "--date", "2027-01-21")
+    html = brief(tmp_path)
+    assert "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in html
+    assert "<img" not in html
+
+
+def test_two_tight_games_look_the_same_whatever_the_margin(tmp_path, monkeypatch, capsys):
+    stamp = datetime(2027, 1, 21, 6, 0, tzinfo=PARIS).timestamp()
+    pages = []
+    for home, away, overtime in [(100, 93, False), (130, 118, True)]:
+        sub = tmp_path / f"case{len(pages)}"
+        sub.mkdir()
+        result = {"id": "g1", "points_domicile": home, "points_exterieur": away, "prolongation": overtime}
+        project(sub, monkeypatch, calendar=[CALENDAR[0]], results=[result])
+        os.utime(sub / "data" / "resultats.json", (stamp, stamp))
+        run(capsys, "--date", "2027-01-21")
+        pages.append(brief(sub))
+    assert pages[0] == pages[1]
+
+
+def test_game_after_midnight_belongs_to_the_previous_night(tmp_path, monkeypatch, capsys):
+    late = {"id": "g7", "debut": "2027-01-20T19:30", "domicile": "Lakers", "exterieur": "Clippers"}
+    project(tmp_path, monkeypatch, calendar=[late], results=[{**RESULTS[0], "id": "g7"}])
+    run(capsys, "--date", "2027-01-21")
+    html = brief(tmp_path)
+    assert '<span class="time">jeu. 21/01 01:30</span>' in html
+    assert cards(html) == [("Clippers @ Lakers", "sans suspense")]
