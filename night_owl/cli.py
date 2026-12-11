@@ -9,6 +9,7 @@ import sys
 from datetime import date, datetime
 from pathlib import Path
 
+from night_owl.nba import NbaError, update
 from night_owl.schedule import PARIS, ScheduleError, games_of_night, load_games
 from night_owl.sleep import (
     WEEKDAYS,
@@ -23,7 +24,11 @@ from night_owl.sleep import (
     verdict,
 )
 
-CALENDAR_PATH = Path("data") / "calendrier.json"
+DATA_DIR = Path("data")
+CALENDAR_PATH = DATA_DIR / "calendrier.json"
+DEFAULT_DAYS = 7
+MAX_DAYS = 31
+DAYS_PATTERN = re.compile(r"[0-9]{1,2}")  # fullmatch, ASCII digits
 SETTINGS_PATH = Path("reglages.json")
 SHORT_WEEKDAYS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
 
@@ -59,6 +64,10 @@ def build_parser():
     wake.add_argument("heure", help="heure de réveil au format HH:MM")
     sleep_cmd = commands.add_parser("sommeil", help="régler le sommeil minimum en heures")
     sleep_cmd.add_argument("heures", help="durée minimum de sommeil en heures (ex. 7 ou 7.5)")
+    refresh = commands.add_parser("maj", help="télécharger les matchs NBA (source : ESPN)")
+    refresh.add_argument("--date", help="à partir du AAAA-MM-JJ (défaut : aujourd'hui à Paris)")
+    refresh.add_argument("--jours", default=str(DEFAULT_DAYS),
+                         help=f"nombre de jours à partir de la date (défaut : {DEFAULT_DAYS}, max {MAX_DAYS})")
     return parser
 
 
@@ -130,7 +139,26 @@ def run_sleep(args):
     return 0
 
 
-def main(argv=None, now=None):
+def parse_days(text):
+    if not DAYS_PATTERN.fullmatch(text) or not (1 <= int(text) <= MAX_DAYS):
+        raise UsageError(f"nombre de jours invalide \"{text}\", attendu un entier de 1 à {MAX_DAYS}.")
+    return int(text)
+
+
+def run_refresh(args, now, opener):
+    day = parse_day(args.date) if args.date is not None else now.astimezone(PARIS).date()
+    days = parse_days(args.jours)
+    kwargs = {"opener": opener} if opener is not None else {}
+    summary = update(day, days, DATA_DIR, **kwargs)
+    # Anti-spoiler: counts only, never a score.
+    print(
+        f"{summary['journees']} journées récupérées : {summary['matchs']} matchs, "
+        f"{summary['resultats']} résultats enregistrés (scores cachés)."
+    )
+    return 0
+
+
+def main(argv=None, now=None, opener=None):
     """Run the CLI and return the exit code. `now` is injectable for tests."""
     now = now or datetime.now(PARIS)
     parser = build_parser()
@@ -142,7 +170,9 @@ def main(argv=None, now=None):
             return run_wake(args)
         if args.command == "sommeil":
             return run_sleep(args)
-        raise UsageError("commande manquante. Commandes : ce-soir, reveil, sommeil.")
-    except (UsageError, ScheduleError, SleepError) as error:
+        if args.command == "maj":
+            return run_refresh(args, now, opener)
+        raise UsageError("commande manquante. Commandes : ce-soir, reveil, sommeil, maj.")
+    except (UsageError, ScheduleError, SleepError, NbaError) as error:
         print(f"Erreur : {error}", file=sys.stderr)
         return 1
