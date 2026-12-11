@@ -7,6 +7,7 @@ Les matchs NBA se jouent la nuit en heure française. NBA Night Owl dit à un fa
 ## Fonctionnalités du MVP
 
 - `python3 -m night_owl ce-soir` affiche les matchs de la nuit avec l'heure de début en heure de Paris (heure d'été gérée) et où les regarder.
+- `python3 -m night_owl page` écrit une page web locale (`night-owl.html`, statique, ouverte dans le navigateur) avec les prochaines nuits, le diffuseur et le verdict.
 - Chaque match reçoit un verdict "en direct" ou "replay" selon la règle de sommeil (voir Règles métier).
 - L'utilisateur règle une heure de réveil par jour de la semaine et son sommeil minimum, modifiables à tout moment par une commande.
 - Les matchs "en direct" s'exportent dans un fichier `.ics` importable dans un agenda.
@@ -73,13 +74,15 @@ Un résultat dont l'`id` n'existe pas dans le calendrier est une erreur. Un `id`
 - `python3 -m night_owl sommeil <heures>`
 - `python3 -m night_owl maj [--date AAAA-MM-JJ] [--jours N]`
 - `python3 -m night_owl brief [--date AAAA-MM-JJ] [--out brief.html]` (défaut : `brief.html`)
+- `python3 -m night_owl page [--date AAAA-MM-JJ] [--jours N] [--out night-owl.html] [--sans-ouvrir]` (N nuits à partir de D, 7 par défaut, max 31)
 
 ## Non-objectifs
 
 Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'on le demande.
 
 - Pas de score, de vainqueur ni d'écart chiffré dans `brief.html`, ni dans son code source.
-- Pas de JavaScript dans `brief.html`.
+- Pas de JavaScript ni de ressource externe dans les pages générées (`brief.html`, `night-owl.html`).
+- La page `night-owl.html` ne lit jamais `resultats.json` : aucun score ne peut y entrer.
 - Pas de connexion pendant `ce-soir`, `brief` ou les réglages : seul `maj` télécharge, à la demande ; les autres commandes lisent les fichiers JSON locaux. Pas de mise à jour automatique en tâche de fond.
 - Pas de diffuseur deviné ni de diffuseur américain affiché.
 - Pas de serveur web ni d'hébergement (pas de GitHub Pages).
@@ -149,6 +152,11 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - Livrables : `night_owl/nba.py`, commande `maj`, `data/diffusion.example.json`, `data/exemple/calendrier.json`, tests sans réseau (`tests/test_nba.py`).
 - Fait quand : `python3 -m pytest` passe sans réseau, dont : 2026-12-11T00:00Z donne `debut` "2026-12-10T19:00" ; période 5 = prolongation ; aucun score (187, 143) dans la sortie de `maj` ; réseau coupé, HTTP 503, JSON invalide, échec au 3e jour ou échec d'écriture du 2e fichier -> code 1 et anciens fichiers inchangés. En vrai : `python3 -m night_owl maj` affiche le résumé sans score et `ce-soir` affiche les matchs réels de la nuit en heure de Paris.
 
+### Étape 2c : la soirée sur une page web locale
+- Objectif : voir les prochaines nuits dans le navigateur plutôt que dans le terminal, sans serveur ni hébergement.
+- Livrables : `night_owl/page.py`, `night_owl/labels.py`, commande `page`, tests (`tests/test_page.py`).
+- Fait quand : `python3 -m pytest` passe, dont : heures de Paris, diffuseur et badge "en direct"/"replay" dans la page ; nom d'équipe `<b>` échappé ; aucune balise `<script>`, aucun attribut `on...=`, aucun `src`/`href` ; avec un `resultats.json` à 187 et 143, aucun des deux nombres ni l'écart dans la page ; calendrier absent -> code 1 et pas de page. En vrai : `python3 -m night_owl page` ouvre les vrais matchs des 7 prochaines nuits dans le navigateur.
+
 ### Étape 3 : export .ics
 - Objectif : exporter les matchs "en direct" dans un agenda.
 - Livrables : `night_owl/ics.py`, option `ce-soir --ics fichier.ics`, tests.
@@ -177,3 +185,4 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - 11/12 : `--jours N` = N jours à partir de D, plus D-1 pour le brief du matin (N+1 requêtes, 7 par défaut) (origine : deux tests de Claude se contredisaient sur le sens de N).
 - 11/12 : un test qui vérifie un refus doit vérifier le message exact, pas seulement le code de sortie (origine : 14 tests du hook passaient alors que le script n'existait pas, car Python sort aussi en code 2 sur un fichier introuvable).
 - 11/12 : `maj` traite ESPN comme une entrée non fiable : réponse plafonnée à 5 Mo, redirections limitées à `https://site.api.espn.com`, id ESPN en chiffres ASCII seulement, 2e occurrence de l'heure répétée à New York refusée, aucun résultat pour un match annulé, reporté ou forfait même marqué terminé, calendrier vérifié par `load_games` avant d'être écrit, et restauration du 1er fichier si le 2e ne s'écrit pas (origine : relectures croisées du `relecteur` Claude et de Gemini sur l'étape 2b, qui ont trouvé les mêmes 4 bloquants).
+- 11/12 : la sortie de `ce-soir` s'affiche aussi sur une page web : page HTML statique générée sur l'ordi et ouverte dans le navigateur (commande `page`), pas de serveur ni d'hébergement, pas de JavaScript (origine : le chef, "fais en sorte que tout cela s'affiche sur une page web" ; plan de l'étape 2c accepté sans correction).
