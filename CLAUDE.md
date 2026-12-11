@@ -1,0 +1,152 @@
+# NBA Night Owl
+
+## Contexte
+
+Les matchs NBA se jouent la nuit en heure française. NBA Night Owl dit à un fan de NBA vivant en France quels matchs il peut regarder en direct sans sacrifier son sommeil, et, le lendemain matin, quels replays valent le coup, sans jamais lui révéler un score. Public : fans de NBA en France (étudiants, salariés) qui ont une heure de réveil à respecter.
+
+## Fonctionnalités du MVP
+
+- `python3 -m night_owl ce-soir` affiche les matchs de la nuit avec l'heure de début en heure de Paris (heure d'été gérée) et où les regarder.
+- Chaque match reçoit un verdict "en direct" ou "replay" selon la règle de sommeil (voir Règles métier).
+- L'utilisateur règle une heure de réveil par jour de la semaine et son sommeil minimum, modifiables à tout moment par une commande.
+- Les matchs "en direct" s'exportent dans un fichier `.ics` importable dans un agenda.
+- `python3 -m night_owl brief` génère un fichier `brief.html` statique qui classe les matchs terminés de la nuit en "serré" ou "sans suspense", sans aucun score.
+
+## Règles métier
+
+- Heures source : les horaires du calendrier sont en heure de New York (`America/New_York`). L'affichage est en heure de Paris (`Europe/Paris`). La conversion passe par `zoneinfo`, jamais par un décalage fixe : les US et l'Europe ne changent pas d'heure le même jour.
+- "La nuit du D" : tous les matchs dont le début, en heure de Paris, est entre D 18:00 (inclus) et D+1 12:00 (exclu).
+  - `ce-soir --date D` affiche la nuit du D ; sans `--date`, D = la date du jour à Paris.
+  - `brief --date D` classe la nuit du D-1 (D est la date du réveil) ; sans `--date`, D = la date du jour à Paris.
+- Fin estimée d'un match : début + 2 h 30.
+- Heure de réveil applicable : le premier instant strictement après la fin estimée où l'horloge de Paris affiche l'heure de réveil réglée pour ce jour de la semaine. Exemples : fin lundi 23:30 -> réveil du mardi ; fin mardi 04:00 -> réveil du mardi (si réveil après 04:00).
+- Règle de sommeil : un match est "en direct" si (réveil applicable - fin estimée) >= sommeil minimum ; sinon "replay". C'est la seule règle : pas de quota de nuits par semaine.
+- Sommeil minimum : 7 h par défaut, modifiable.
+- Réglages par défaut (si `reglages.json` est absent) : réveil 07:30 du lundi au vendredi, 09:00 samedi et dimanche, sommeil minimum 7 h ; l'app l'indique par un message ("réglages par défaut utilisés").
+- Match "serré" : écart final de 7 points ou moins, OU prolongation (quel que soit l'écart). Tous les autres matchs sont "sans suspense".
+- Match de la nuit sans entrée dans `resultats.json` : affiché dans le brief avec la mention "match reporté", sans classement.
+- Ordre d'affichage : par heure de début. Dans le brief : les serrés d'abord, puis les sans suspense, puis les reportés ; par heure de début dans chaque groupe.
+- "Où regarder" vient uniquement du champ `diffusion` du calendrier, rempli à la main. Champ vide ou absent : afficher "diffuseur inconnu", ne jamais deviner.
+
+## Formats de données
+
+`data/calendrier.json` (heure de New York, sans fuseau dans la chaîne) :
+
+```json
+[
+  {"id": "m1", "debut": "2027-01-20T19:30", "domicile": "Knicks", "exterieur": "Celtics", "diffusion": "beIN Sports 1"}
+]
+```
+
+`data/resultats.json` :
+
+```json
+[
+  {"id": "m1", "points_domicile": 112, "points_exterieur": 108, "prolongation": false}
+]
+```
+
+`reglages.json` (personnel, dans `.gitignore` ; `reglages.example.json` est commité) :
+
+```json
+{
+  "reveil": {"lundi": "07:30", "mardi": "07:30", "mercredi": "07:30", "jeudi": "07:30", "vendredi": "07:30", "samedi": "09:00", "dimanche": "09:00"},
+  "sommeil_min_heures": 7
+}
+```
+
+Un résultat dont l'`id` n'existe pas dans le calendrier est une erreur.
+
+## Commandes
+
+- `python3 -m night_owl ce-soir [--date AAAA-MM-JJ] [--ics fichier.ics]`
+- `python3 -m night_owl reveil <jour> <HH:MM>` (jour : `lundi` ... `dimanche`)
+- `python3 -m night_owl sommeil <heures>`
+- `python3 -m night_owl brief [--date AAAA-MM-JJ] [--out brief.html]` (défaut : `brief.html`)
+
+## Non-objectifs
+
+Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'on le demande.
+
+- Pas de score, de vainqueur ni d'écart chiffré dans `brief.html`, ni dans son code source.
+- Pas de JavaScript dans `brief.html`.
+- Pas d'API en direct ni de téléchargement des matchs : les données sont des fichiers JSON locaux.
+- Pas de serveur web ni d'hébergement (pas de GitHub Pages).
+- Pas de comptes utilisateurs ni de connexion.
+- Pas d'installation en commande `night-owl` (pas de `pyproject.toml`) : on lance avec `python3 -m night_owl`.
+- On ne demande pas le planning de l'utilisateur, seulement ses heures de réveil.
+- Pas de badge "joueur français", pas de réveil "money time", pas de quota de nuits blanches.
+
+## Contraintes techniques
+
+- Langage et version : Python 3.14
+- Bibliothèques autorisées : bibliothèque standard seulement pour l'app ; `pytest` pour les tests (déjà installé).
+- Données : fichiers JSON décrits dans "Formats de données".
+- Lancer l'app : `python3 -m night_owl <commande>`
+- Lancer les tests : `python3 -m pytest` (doit passer avant toute PR)
+
+## Style
+
+- Langue : code Python (fonctions, variables, commentaires) en anglais ; noms de fichiers de données, clés JSON, commandes et messages à l'utilisateur en français, exactement comme écrits dans ce fichier.
+- Typographie : pas de tirets longs, pas d'émojis, guillemets droits.
+- Erreurs : jamais d'échec silencieux ni de traceback. Message clair sur stderr et code de sortie 1 (fichier absent, JSON invalide, date ou heure mal écrite, jour inconnu).
+- Toute donnée insérée dans du HTML passe par `html.escape`.
+- Les tests ne dépendent jamais de l'heure réelle : la date "maintenant" est passée en paramètre.
+
+## Workflow
+
+- Branche `main` : jamais de commit ni de push direct. Une branche par changement (`feature/...`, `fix/...`, `docs/...`).
+- Commits au format Conventional Commits (`feat: ...`, `fix: ...`, `test: ...`, `docs: ...`).
+- Pour chaque changement : un test qui échoue d'abord, puis le code, puis la suite complète.
+- Claude peut commiter, pousser ses branches et ouvrir les PR. Seul l'humain fusionne dans `main`, après relecture du diff.
+- Ordre des priorités : 1. des tests rouges sur `main` se réparent avant tout ; 2. l'étape en cours de la roadmap ; 3. le reste.
+
+## Outils : quand les utiliser
+
+- Après toute modification de code, avant la PR : lancer l'agent `relecteur` et traiter ses remarques (installé à l'étape 0).
+- Pour démarrer une étape de la roadmap, utiliser le skill `nouvelle-etape` (installé à l'étape 0).
+- Hook en place (étape 0) : blocage des push vers `main`, des push forcés et de la lecture de `.env`.
+- Une consigne donnée deux fois dans la conversation est écrite ici, avec sa date.
+
+## Garde-fous
+
+- Ne jamais lire, afficher ni commiter de fichier `.env` ou de secret.
+- Ne jamais lancer `git push --force`, ni fusionner dans `main`.
+- Demander avant d'installer une dépendance.
+- Pas de données personnelles réelles dans les exemples ni les tests : équipes et matchs fictifs ou publics, aucun nom de personne.
+
+## Roadmap
+
+### Étape 0 : outils
+- Objectif : installer le circuit de qualité avant la première ligne de code.
+- Livrables : `.claude/agents/relecteur.md`, `.claude/skills/nouvelle-etape/SKILL.md`, `.claude/hooks/garde-git.py`, `.claude/settings.json`, `.gitignore`.
+- Fait quand : `echo '{"tool_input": {"command": "git push origin main"}}' | python3 .claude/hooks/garde-git.py; echo $?` affiche un refus et `2`, la même commande avec `git status` affiche `0`, et le relecteur et le skill apparaissent dans Claude Code.
+
+### Étape 1 : matchs en heure de Paris
+- Objectif : lire le calendrier et afficher les matchs de la nuit en heure de Paris, avec le diffuseur.
+- Livrables : `night_owl/schedule.py`, `night_owl/__main__.py`, commande `ce-soir`, `data/calendrier.json` d'exemple, tests.
+- Fait quand : `python3 -m pytest` passe, dont : un match à 19:30 à New York le 17/03/2027 s'affiche à 00:30 à Paris le 18/03 (décalage de 5 h : US à l'heure d'été depuis le 14/03, Europe seulement le 28/03) ; un match à 19:30 le 20/01/2027 s'affiche à 01:30 le 21/01 (décalage de 6 h) et fait partie de la nuit du 20/01 ; un match sans `diffusion` affiche "diffuseur inconnu". `python3 -m night_owl ce-soir --date 2027-01-20` affiche la liste.
+
+### Étape 2 : règle de sommeil et réglages
+- Objectif : donner le verdict "en direct" ou "replay" à chaque match selon les heures de réveil.
+- Livrables : `night_owl/sleep.py`, commandes `reveil` et `sommeil`, `reglages.example.json`, tests.
+- Fait quand : `python3 -m pytest` passe, dont : match lundi 21:00 Paris (fin 23:30), réveil mardi 07:30, 7 h -> "en direct" ; match mardi 01:30 (fin 04:00), réveil mardi 08:00 -> "replay" ; fin à exactement 7 h 00 du réveil -> "en direct" ; sans `reglages.json`, les réglages par défaut sont utilisés avec un message. `python3 -m night_owl reveil lundi 07:30` modifie `reglages.json` et `reveil lundii 07:30` échoue avec un message et le code 1.
+
+### Étape 3 : export .ics
+- Objectif : exporter les matchs "en direct" dans un agenda.
+- Livrables : `night_owl/ics.py`, option `ce-soir --ics fichier.ics`, tests.
+- Fait quand : `python3 -m pytest` passe, dont un test qui vérifie `BEGIN:VCALENDAR`, un `VEVENT` par match "en direct" et aucun pour les "replay", `DTSTART` et `DTEND` (début + 2 h 30) en UTC (suffixe `Z`), `UID` = `<id>@night-owl`, `SUMMARY` = "<exterieur> @ <domicile>". Bonus démo : import dans un agenda.
+
+### Étape 4 : brief du matin anti-spoiler
+- Objectif : générer `brief.html`, qui classe les matchs terminés sans rien révéler.
+- Livrables : `night_owl/brief.py`, commande `brief`, tests.
+- Fait quand : `python3 -m pytest` passe, dont : avec des scores de test uniques (ex. 187 et 143), aucun des deux nombres ni l'écart n'apparaît dans `brief.html` ; aucune balise `<script>` ; "prolongation à 12 points d'écart" -> serré ; "8 points sans prolongation" -> sans suspense ; match sans résultat -> "match reporté" ; un nom d'équipe contenant `<b>` est échappé. `python3 -m night_owl brief --date 2027-01-21` produit un HTML avec `<meta charset="utf-8">`.
+
+## Décisions prises en route
+
+- 11/12 : cadrage rempli par Claude sous la dictée du chef de projet humain ; toutes les règles métier viennent de lui (origine : le chef, pour gagner du temps).
+- 11/12 : brief sans aucun score, même caché (option a) ; le code source d'une page révèle tout ce qu'elle contient (origine : le chef, après discussion sur le spoiler caché).
+- 11/12 : quota de nuits blanches remplacé par la seule règle de sommeil basée sur l'heure de réveil par jour (origine : le chef, "on ne demande pas le planning des gens").
+- 11/12 : Claude commite et pousse ses branches lui-même ; l'humain garde la fusion dans `main` (origine : le chef).
+- 11/12 : "nuit du D" = D 18:00 -> D+1 12:00 heure de Paris ; sommeil minimum 7 h ; réglages par défaut si absents ; match sans résultat = "match reporté" (origine : questions des relecteurs Claude et Gemini sur la v1, tranchées par le chef).
+- 11/12 : ajout de l'étape 0 outils, des formats JSON, de la règle de langue et des commandes (origine : relecture Gemini de la v1, qui a vu que les outils et les formats n'étaient installés ni décrits nulle part).
