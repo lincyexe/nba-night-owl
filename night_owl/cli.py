@@ -10,6 +10,7 @@ import webbrowser
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from night_owl.brief import DULL, POSTPONED, TIGHT, ResultsError, group_games, load_results, render_brief
 from night_owl.ics import live_games, render_calendar
 from night_owl.labels import long_date, short_start
 from night_owl.nba import NbaError, update
@@ -29,6 +30,8 @@ from night_owl.sleep import (
 
 DATA_DIR = Path("data")
 CALENDAR_PATH = DATA_DIR / "calendrier.json"
+RESULTS_PATH = DATA_DIR / "resultats.json"
+DEFAULT_BRIEF = "brief.html"
 DEFAULT_DAYS = 7
 MAX_DAYS = 31
 DAYS_PATTERN = re.compile(r"[0-9]{1,2}")  # fullmatch, ASCII digits
@@ -72,6 +75,10 @@ def build_parser():
     refresh.add_argument("--date", help="à partir du AAAA-MM-JJ (défaut : aujourd'hui à Paris)")
     refresh.add_argument("--jours", default=str(DEFAULT_DAYS),
                          help=f"nombre de jours à partir de la date (défaut : {DEFAULT_DAYS}, max {MAX_DAYS})")
+    morning = commands.add_parser("brief", help="le brief du matin sans aucun score")
+    morning.add_argument("--date", help="date du réveil AAAA-MM-JJ, classe la nuit de la veille "
+                                        "(défaut : aujourd'hui à Paris)")
+    morning.add_argument("--out", default=DEFAULT_BRIEF, help=f"fichier HTML (défaut : {DEFAULT_BRIEF})")
     web = commands.add_parser("page", help="les prochaines nuits sur une page web locale")
     web.add_argument("--date", help="à partir de la nuit du AAAA-MM-JJ (défaut : aujourd'hui à Paris)")
     web.add_argument("--jours", default=str(DEFAULT_DAYS),
@@ -221,6 +228,29 @@ def run_page(args, now, browser_open):
     return 0
 
 
+def _count(number, word):
+    return f"{number} {word}{'s' if number > 1 else ''}"
+
+
+def run_brief(args, now):
+    out = parse_page_path(args.out)
+    wake_day = parse_day(args.date) if args.date is not None else now.astimezone(PARIS).date()
+    try:
+        night = wake_day - timedelta(days=1)
+    except OverflowError:
+        raise UsageError("dates hors limites pour brief.") from None
+    games = load_games(CALENDAR_PATH)
+    results = load_results(RESULTS_PATH, {game.id for game in games})
+    groups = group_games(games_of_night(games, night), results)
+    write_page(out, render_brief(night, groups, _update_time(RESULTS_PATH)))
+    # Counts only: never a score.
+    print(
+        f"Brief écrit : {args.out} ({_count(len(groups[TIGHT]), 'serré')}, "
+        f"{len(groups[DULL])} sans suspense, {_count(len(groups[POSTPONED]), 'reporté')})."
+    )
+    return 0
+
+
 def main(argv=None, now=None, opener=None, browser_open=None):
     """Run the CLI and return the exit code. `now` and the I/O are injectable for tests."""
     now = now or datetime.now(PARIS)
@@ -237,7 +267,9 @@ def main(argv=None, now=None, opener=None, browser_open=None):
             return run_refresh(args, now, opener)
         if args.command == "page":
             return run_page(args, now, browser_open or webbrowser.open)
-        raise UsageError("commande manquante. Commandes : ce-soir, reveil, sommeil, maj, page.")
-    except (UsageError, ScheduleError, SleepError, NbaError, PageError) as error:
+        if args.command == "brief":
+            return run_brief(args, now)
+        raise UsageError("commande manquante. Commandes : ce-soir, reveil, sommeil, maj, page, brief.")
+    except (UsageError, ScheduleError, SleepError, NbaError, PageError, ResultsError) as error:
         print(f"Erreur : {error}", file=sys.stderr)
         return 1
