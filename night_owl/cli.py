@@ -162,7 +162,23 @@ def run_refresh(args, now, opener):
     return 0
 
 
+def parse_page_path(text):
+    """Only a real `.html` file name: never overwrite the calendar or the settings."""
+    if not text.endswith(".html") or Path(text).name == ".html" or "\x00" in text:
+        raise UsageError(f"fichier de sortie invalide \"{text}\", il doit finir par .html.")
+    return Path(text)
+
+
+def _update_time(path):
+    """Last `maj` (calendar modification time) in Paris, or None if unreadable."""
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, PARIS)
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
 def run_page(args, now, browser_open):
+    out = parse_page_path(args.out)
     day = parse_day(args.date) if args.date is not None else now.astimezone(PARIS).date()
     days = parse_days(args.jours)
     try:
@@ -171,18 +187,17 @@ def run_page(args, now, browser_open):
         raise UsageError("dates hors limites pour page.") from None
     nights_days = [day + timedelta(days=offset) for offset in range(days)]
     games = load_games(CALENDAR_PATH)
-    updated_at = datetime.fromtimestamp(CALENDAR_PATH.stat().st_mtime, PARIS)
+    updated_at = _update_time(CALENDAR_PATH)
     settings, used_defaults = load_settings(SETTINGS_PATH)
     if used_defaults:
         print("réglages par défaut utilisés", file=sys.stderr)
     nights = [(night, games_of_night(games, night)) for night in nights_days]
-    out = Path(args.out)
     write_page(out, render_page(nights, settings, used_defaults, updated_at))
     print(f"Page écrite : {args.out}")
     if not args.sans_ouvrir:
         try:
             opened = browser_open(out.resolve().as_uri())
-        except webbrowser.Error:
+        except (webbrowser.Error, OSError, RuntimeError):
             opened = False
         if not opened:
             print("Ouvre-la dans ton navigateur (navigateur introuvable).")

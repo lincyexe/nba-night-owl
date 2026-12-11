@@ -83,7 +83,7 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - Pas de score, de vainqueur ni d'écart chiffré dans `brief.html`, ni dans son code source.
 - Pas de JavaScript ni de ressource externe dans les pages générées (`brief.html`, `night-owl.html`).
 - La page `night-owl.html` ne lit jamais `resultats.json` : aucun score ne peut y entrer.
-- Pas de connexion pendant `ce-soir`, `brief` ou les réglages : seul `maj` télécharge, à la demande ; les autres commandes lisent les fichiers JSON locaux. Pas de mise à jour automatique en tâche de fond.
+- Pas de connexion pendant `ce-soir`, `page`, `brief` ou les réglages : seul `maj` télécharge, à la demande ; les autres commandes lisent les fichiers JSON locaux. Pas de mise à jour automatique en tâche de fond.
 - Pas de diffuseur deviné ni de diffuseur américain affiché.
 - Pas de serveur web ni d'hébergement (pas de GitHub Pages).
 - Pas de comptes utilisateurs ni d'identification.
@@ -119,7 +119,7 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 
 - Après toute modification de code, avant la PR : lancer l'agent `relecteur` (`.claude/agents/relecteur.md`) et traiter ses remarques.
 - Pour démarrer une étape de la roadmap, utiliser le skill `nouvelle-etape` (`.claude/skills/nouvelle-etape/SKILL.md`).
-- Pour les étapes qui lisent le réseau ou produisent du HTML ou un fichier (2b, 3 et 4) : deuxième relecture sécurité par Gemini (Antigravity), en lecture seule.
+- Pour les étapes qui lisent le réseau ou produisent du HTML ou un fichier (2b, 2c, 3 et 4) : deuxième relecture sécurité par Gemini (Antigravity), en lecture seule.
 - Hook en place : `.claude/hooks/garde-git.py` (PreToolUse sur Bash) bloque les push vers `main`, les push forcés, les commits sur `main`, toute commande qui touche un fichier `.env`, et sert de porte de revue : `gh pr merge` n'est autorisé que si l'agent `relecteur` a tourné dans la session (lu dans la transcription). Testé par `tests/test_garde_git.py`. Limite connue : le hook ne voit que Bash, pas les outils Edit et Write. La lecture de `.env` par l'outil Read est refusée dans `.claude/settings.json`.
 - Une consigne donnée deux fois dans la conversation est écrite ici, avec sa date.
 
@@ -155,7 +155,7 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 ### Étape 2c : la soirée sur une page web locale
 - Objectif : voir les prochaines nuits dans le navigateur plutôt que dans le terminal, sans serveur ni hébergement.
 - Livrables : `night_owl/page.py`, `night_owl/labels.py`, commande `page`, tests (`tests/test_page.py`).
-- Fait quand : `python3 -m pytest` passe, dont : heures de Paris, diffuseur et badge "en direct"/"replay" dans la page ; nom d'équipe `<b>` échappé ; aucune balise `<script>`, aucun attribut `on...=`, aucun `src`/`href` ; avec un `resultats.json` à 187 et 143, aucun des deux nombres ni l'écart dans la page ; calendrier absent -> code 1 et pas de page. En vrai : `python3 -m night_owl page` ouvre les vrais matchs des 7 prochaines nuits dans le navigateur.
+- Fait quand : `python3 -m pytest` passe, dont : heures de Paris, diffuseur et badge "en direct"/"replay" dans la page ; nom d'équipe `<b>` échappé ; aucune balise `<script>`, aucun attribut `on...=`, aucun `src`/`href` ; avec un `resultats.json` à 187 et 143, aucun des deux nombres ni l'écart dans la page ; calendrier absent -> code 1 et pas de page ; `--out` qui ne finit pas par `.html` (ex. `data/calendrier.json`) refusé. En vrai : `python3 -m night_owl page` ouvre les vrais matchs des 7 prochaines nuits dans le navigateur.
 
 ### Étape 3 : export .ics
 - Objectif : exporter les matchs "en direct" dans un agenda.

@@ -63,13 +63,18 @@ def _e(value):
     return html.escape(str(value), quote=True)
 
 
+def _hours(value):
+    """7 -> "7", 7.0 -> "7", 12.75 -> "12,75" (French decimal comma)."""
+    return f"{value:g}".replace(".", ",")
+
+
 def _settings_lines(settings, used_defaults, updated_at):
     wake = ", ".join(
         f"{SHORT_WEEKDAYS[index]} {settings.wake_times[day]:%H:%M}" for index, day in enumerate(WEEKDAYS)
     )
     lines = [
         f'<p class="meta">Réveil : {_e(wake)}</p>',
-        f'<p class="meta">Sommeil minimum : {_e(settings.min_sleep_hours)} h</p>',
+        f'<p class="meta">Sommeil minimum : {_e(_hours(settings.min_sleep_hours))} h</p>',
     ]
     if updated_at is not None:
         lines.append(f'<p class="meta">Matchs mis à jour le {updated_at:%d/%m/%Y à %H:%M}</p>')
@@ -149,7 +154,7 @@ def write_page(path, content):
         os.chmod(tmp, 0o644)
         os.replace(tmp, path)
         tmp = None
-    except OSError:
+    except (OSError, ValueError):
         raise PageError(f"{path} : écriture impossible.") from None
     finally:
         if tmp is not None:
