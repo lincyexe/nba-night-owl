@@ -8,41 +8,63 @@ Anti-spoiler: nothing in this module ever prints or puts a score in an
 error message.
 """
 
+import http.client
 import json
 import os
 import re
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from night_owl.schedule import NEW_YORK
+from night_owl.schedule import NEW_YORK, ScheduleError, load_games
 
 ESPN_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates={}"
 USER_AGENT = "nba-night-owl"
 TIMEOUT_SECONDS = 15
+ESPN_HOST = "site.api.espn.com"
+MAX_BYTES = 5 * 1024 * 1024  # a real day is a few hundred kB
 SCORE_PATTERN = re.compile(r"[0-9]{1,3}")
+ID_PATTERN = re.compile(r"[0-9]{1,20}")
+# Statuses ESPN may mark "completed" although the game was not played.
+NOT_PLAYED = {"STATUS_CANCELED", "STATUS_POSTPONED", "STATUS_FORFEIT", "STATUS_SUSPENDED"}
 
 
 class NbaError(Exception):
     """Download or data problem, with a message for the user (no score in it)."""
 
 
-def fetch_day(us_date, opener=urllib.request.urlopen):
+class EspnOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only if it stays on https://site.api.espn.com."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = urllib.parse.urlsplit(newurl)
+        if target.scheme != "https" or target.hostname != ESPN_HOST:
+            raise urllib.error.HTTPError(req.full_url, code, "redirection refusée", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_ESPN_OPENER = urllib.request.build_opener(EspnOnlyRedirectHandler)
+
+
+def fetch_day(us_date, opener=_ESPN_OPENER.open):
     """Return ESPN's scoreboard payload for one US date."""
     url = ESPN_URL.format(f"{us_date:%Y%m%d}")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     label = f"ESPN ({us_date:%d/%m/%Y})"
     try:
         with opener(request, timeout=TIMEOUT_SECONDS) as response:
-            body = response.read()
+            body = response.read(MAX_BYTES + 1)
     except urllib.error.HTTPError as error:
         raise NbaError(f"{label} : réponse HTTP {error.code}, réessaie plus tard.") from None
     except urllib.error.URLError:
         raise NbaError(f"{label} : impossible de joindre le serveur (pas de connexion ?).") from None
-    except (TimeoutError, OSError):
+    except (OSError, http.client.HTTPException):
         raise NbaError(f"{label} : délai dépassé ou erreur réseau.") from None
+    if len(body) > MAX_BYTES:
+        raise NbaError(f"{label} : réponse trop volumineuse.")
     try:
         return json.loads(body)
     except (ValueError, RecursionError):
@@ -58,7 +80,8 @@ def _team(event_id, competitors, side):
     if len(matches) != 1:
         raise _structure_error(event_id, f"équipe {side}")
     competitor = matches[0]
-    name = (competitor.get("team") or {}).get("shortDisplayName")
+    team = competitor.get("team")
+    name = team.get("shortDisplayName") if isinstance(team, dict) else None
     if not isinstance(name, str) or not name.strip():
         raise _structure_error(event_id, f"nom de l'équipe {side}")
     return name.strip(), competitor
@@ -78,7 +101,17 @@ def _new_york_start(event_id, value):
         raise _structure_error(event_id, "date") from None
     if start.tzinfo is None:
         raise _structure_error(event_id, "date sans fuseau")
-    return start.astimezone(NEW_YORK).strftime("%Y-%m-%dT%H:%M")
+    try:
+        local = start.astimezone(NEW_YORK)
+        # The file stores a wall-clock time without offset: it must read back
+        # to the same instant (not the case during the autumn repeated hour).
+        reread = local.replace(tzinfo=None).replace(tzinfo=NEW_YORK)
+        same_instant = reread.astimezone(timezone.utc) == start.astimezone(timezone.utc)
+    except (OverflowError, ValueError):
+        raise _structure_error(event_id, "date") from None
+    if not same_instant or local.fold:
+        raise _structure_error(event_id, "heure ambiguë à New York")
+    return local.strftime("%Y-%m-%dT%H:%M")
 
 
 def parse_events(payload):
@@ -90,6 +123,8 @@ def parse_events(payload):
     for event in events:
         if not isinstance(event, dict) or not isinstance(event.get("id"), str):
             raise NbaError("ESPN : structure inattendue (match sans id).")
+        if not ID_PATTERN.fullmatch(event["id"]):
+            raise NbaError("ESPN : structure inattendue (id de match invalide).")  # never echo it
         event_id = event["id"]
         if "date" not in event:
             raise _structure_error(event_id, "date")
@@ -110,7 +145,7 @@ def parse_events(payload):
         })
         status = event.get("status") if isinstance(event.get("status"), dict) else {}
         status_type = status.get("type") if isinstance(status.get("type"), dict) else {}
-        if status_type.get("completed") is True:
+        if status_type.get("completed") is True and status_type.get("name") not in NOT_PLAYED:
             period = status.get("period")
             if not isinstance(period, int) or isinstance(period, bool):
                 raise _structure_error(event_id, "période")
@@ -154,16 +189,56 @@ def _broadcaster(game, broadcasts):
     )
 
 
-def _write_json_atomic(path, data):
+def _write_temp_json(path, data):
+    """Write data next to `path` in a hidden temporary file and return its path."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(data, handle, ensure_ascii=False, indent=2)
             handle.write("\n")
-        os.replace(tmp, path)
+        os.chmod(tmp, 0o644)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+    return Path(tmp)
+
+
+def _replace_both(data_dir, calendar, results):
+    """Replace calendrier.json and resultats.json together, or neither."""
+    calendar_path = data_dir / "calendrier.json"
+    results_path = data_dir / "resultats.json"
+    temps = []
+    try:
+        temps.append(_write_temp_json(calendar_path, calendar))
+        temps.append(_write_temp_json(results_path, results))
+        try:
+            load_games(temps[0])  # what maj writes must always load back
+        except ScheduleError:
+            raise NbaError("ESPN : données refusées par le calendrier, anciens fichiers conservés.") from None
+        old_calendar = calendar_path.read_bytes() if calendar_path.exists() else None
+        os.replace(temps[0], calendar_path)
+        try:
+            os.replace(temps[1], results_path)
+        except OSError:
+            if old_calendar is None:
+                calendar_path.unlink(missing_ok=True)
+            else:
+                restore = _write_temp_bytes(calendar_path, old_calendar)
+                os.replace(restore, calendar_path)
+            raise
+    except OSError:
+        raise NbaError(f"{data_dir} : écriture impossible, anciens fichiers conservés.") from None
+    finally:
+        for tmp in temps:
+            tmp.unlink(missing_ok=True)
+
+
+def _write_temp_bytes(path, content):
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(content)
+    os.chmod(tmp, 0o644)
+    return tmp
 
 
 def update(day, days, data_dir, opener=urllib.request.urlopen):
@@ -174,7 +249,10 @@ def update(day, days, data_dir, opener=urllib.request.urlopen):
     data_dir = Path(data_dir)
     broadcasts = load_broadcasts(data_dir / "diffusion.json")
     games, results = {}, {}
-    us_dates = [day + timedelta(days=offset) for offset in range(-1, days)]
+    try:
+        us_dates = [day + timedelta(days=offset) for offset in range(-1, days)]
+    except OverflowError:
+        raise NbaError("dates hors limites pour maj.") from None
     for us_date in us_dates:
         day_games, day_results = parse_events(fetch_day(us_date, opener))
         games.update((g["id"], g) for g in day_games)
@@ -187,7 +265,9 @@ def update(day, days, data_dir, opener=urllib.request.urlopen):
             game = {**game, "diffusion": broadcaster}
         calendar.append(game)
 
-    data_dir.mkdir(parents=True, exist_ok=True)
-    _write_json_atomic(data_dir / "calendrier.json", calendar)
-    _write_json_atomic(data_dir / "resultats.json", list(results.values()))
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        raise NbaError(f"{data_dir} : écriture impossible, anciens fichiers conservés.") from None
+    _replace_both(data_dir, calendar, list(results.values()))
     return {"journees": len(us_dates), "matchs": len(calendar), "resultats": len(results)}
