@@ -11,12 +11,12 @@ Le but n'est pas de vendre l'app : c'est de montrer comment on a gardé la main 
   - `python3 -m night_owl page` : les 7 prochaines nuits sur une page locale.
   - `python3 -m night_owl ce-soir --ics soiree.ics` : l'agenda avec un rappel 15 min avant.
   - `python3 -m night_owl brief` : le "Fait quand" de la dernière étape, `brief.html` classé serré / sans suspense, sans aucun score.
-  - `python3 -m pytest` : 393 tests verts, sans réseau.
+  - `python3 -m pytest` : 395 tests verts, sans réseau.
 
 ## 2. Le cadrage (1 min)
 
 - **Départ** : `git show 6b799ed`, le premier `CLAUDE.md`, écrit avant le code, sous la dictée du chef. La v2 (`b419409`) intègre les relectures Claude et Gemini.
-- **Ajouts datés** : la section "Décisions prises en route" du `CLAUDE.md`, avec 19 décisions, chacune avec son origine. À montrer :
+- **Ajouts datés** : la section "Décisions prises en route" du `CLAUDE.md`, avec 20 décisions, chacune avec son origine. À montrer :
   - la règle "message exact" (14 tests passaient sans hook) ;
   - le branchement sur ESPN (`cdn.nba.com` répond 403, on ne contourne pas) ;
   - le refus du plan de l'étape 3.
@@ -24,8 +24,9 @@ Le but n'est pas de vendre l'app : c'est de montrer comment on a gardé la main 
 ## 3. Garder la main (1 min 30)
 
 - **`.claude/`** : l'agent `relecteur`, le skill `nouvelle-etape` et le hook `garde-git.py`.
+- **Le hook bloque aussi l'agent** : à la fin, il a refusé un `git push --force-with-lease` de Claude lui-même après un rebase.
 - **La porte de revue** : le hook refuse `gh pr merge` tant que le relecteur n'a pas tourné après le dernier commit. Testé par `tests/test_garde_git.py`.
-- **Les PR #1 à #8** : chacune porte dans sa description la preuve du "Fait quand" et le compte rendu des relectures.
+- **Les PR #1 à #10** : chacune porte dans sa description la preuve du "Fait quand" et le compte rendu des relectures.
 - **Deux relecteurs indépendants** : sur la PR #5, Claude et Gemini trouvent les 4 mêmes bloquants. Sur la PR #7, Gemini trouve un traceback présent depuis l'étape 1.
 - **Le plan refusé** : "Je refuse ce plan : ajoute un rappel 15 minutes avant chaque match en direct." Il est devenu `TRIGGER:-PT15M` et un test.
 

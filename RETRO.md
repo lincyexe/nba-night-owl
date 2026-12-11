@@ -9,14 +9,14 @@ Comptés dans la transcription de la session et dans git, puis vérifiés.
 | Mesure | Valeur | Source |
 |---|---|---|
 | Prompts du chef | environ 25 | transcription |
-| Appels d'outils de l'agent | 356 (175 Bash, 72 Edit, 31 Write, 24 sous-agents) | transcription |
-| Durée | environ 2 h (session de 14:20 à 16:15, premier commit 14:42) | transcription et `git log` |
-| Commits (hors fusions) | 26 | `git rev-list --no-merges --count main` |
-| PR | 8, toutes fusionnées après relecture | `gh pr list --state all` |
-| Tests | 393, tous verts, sans réseau | `python3 -m pytest` |
+| Appels d'outils de l'agent | environ 380 (190 Bash, 72 Edit, 33 Write, 26 sous-agents) | transcription |
+| Durée | environ 2 h (session de 14:20 à 16:25, premier commit 14:42) | transcription et `git log` |
+| Commits (hors fusions) | 30, dont ceux de cette rétro | `git rev-list --no-merges --count main` |
+| PR | 10, toutes fusionnées après relecture (la #9 est cette rétro) | `gh pr list --state all` |
+| Tests | 395, tous verts, sans réseau | `python3 -m pytest` |
 | Plans présentés / refusés | 6 / 1 | transcription (`ExitPlanMode`) |
-| Blocages du hook | 6 : 3 à raison, 3 à tort ou pendant la mise au point | transcription |
-| Passes de l'agent `relecteur` | 22 | transcription |
+| Blocages du hook | 7 : 4 à raison, 3 à tort ou pendant la mise au point | transcription |
+| Passes de l'agent `relecteur` | 25 | transcription |
 | Relectures Gemini | 6 (cadrage, code de l'étape 2, sécurité 2b, 2c, 3, 4) | transcription |
 | Remarques du relecteur | une cinquantaine, dont 2 fausses | rapports du relecteur |
 
@@ -34,7 +34,7 @@ Les remarques fausses du relecteur :
 | Git et PR | Quelle a été la plus grosse PR ? Était-elle relisible ? | La PR #5 (ESPN) : +839/-13 sur 10 fichiers. Relisible par les agents : 3 passes du relecteur et 1 de Gemini. Trop grosse pour une lecture humaine ligne à ligne, et le chef ne l'a pas lue en entier **[à confirmer par le chef]**. | PR #5 sur GitHub, avec les rapports de relecture dans la description. |
 | Tests | Un test a-t-il passé sans rien prouver ? Avez-vous vu chaque test échouer d'abord ? | Oui, deux fois. Les 14 tests du hook passaient sans hook. 5 tests d'erreur de `maj` passaient sur le squelette, parce qu'argparse refusait `maj` avant même de télécharger. Chaque étape a commencé par des tests rouges. Quelques tests ajoutés après coup (plusieurs événements `.ics`, changement d'heure) passaient tout de suite : ils ajoutent de la couverture, ils ne prouvent pas une correction. Le relecteur l'a signalé. | Tests resserrés sur le message exact (`err.startswith("Erreur : ESPN")`). Essais "on retire le correctif" du relecteur : 7, 8 puis 12 tests rouges. |
 | Outils | Qu'est-ce que le relecteur a trouvé ? Combien de remarques justes, combien fausses ? | Une cinquantaine de remarques, dont 2 fausses. Les plus utiles : 6 groupes de contournements du hook ; le filtre de redirection ESPN qui n'était jamais utilisé en vrai ; `page --out data/calendrier.json` qui écrasait le calendrier. Sur l'étape 2b, le relecteur et Gemini, chacun de leur côté, ont trouvé les 4 mêmes bloquants. | Descriptions des PR #2 à #8. |
-| Outils | Le hook a-t-il bloqué quelque chose ? À raison ou à tort ? | À raison : un `git push origin main` (test en direct) et des fusions tentées avant la relecture. À tort : un message de commit contenant ".env" et un heredoc contenant ce texte (faux positifs, corrigés ou contournés) ; la commande de fusion qui se bloquait elle-même, parce que Claude Code écrit l'appel dans la transcription avant de lancer le hook (bug corrigé). | Messages "Bloqué par le hook garde-git" dans la transcription ; `tests/test_garde_git.py`. |
+| Outils | Le hook a-t-il bloqué quelque chose ? À raison ou à tort ? | À raison : un `git push origin main` (test en direct), des fusions tentées avant la relecture, et à la toute fin un `git push --force-with-lease` de l'agent lui-même après un rebase de la branche de rétro (la règle interdit tout push forcé : l'agent a refait la branche par une fusion). À tort : un message de commit contenant ".env" et un heredoc contenant ce texte (faux positifs, corrigés ou contournés) ; la commande de fusion qui se bloquait elle-même, parce que Claude Code écrit l'appel dans la transcription avant de lancer le hook (bug corrigé). | Messages "Bloqué par le hook garde-git" dans la transcription ; `tests/test_garde_git.py`. |
 | Outils | Le skill a-t-il été utilisé sans que vous le demandiez ? | Oui. L'agent a lancé `nouvelle-etape` à l'étape 1 sans qu'on le demande, puis a suivi ses 8 étapes à chaque étape sans relancer l'outil Skill. | Transcription : appel `Skill nouvelle-etape` ; branche, tests rouges, relecteur et PR avec preuve à chaque étape. |
 | Garde-fous | Avez-vous été tentés de tout accepter sans lire, ou de coller un secret ? | Pas de secret collé. Mais oui, la tentation de tout accepter : 5 plans sur 6 acceptés sans correction ("fais", "fais toi je te fais confiance", "arrête de te stopper enchaîne"). **La session a tourné en mode `bypassPermissions`, interdit par le sujet** ; le chef l'a accepté ("Pas grave pour le mode all access"). Le hook et la porte de revue ont servi de seul filet. **[à confirmer par le chef]** | Transcription : `permissionMode: bypassPermissions` ; messages du chef cités. |
 | Budget | Combien de prompts, de temps, de limites atteintes ? | Environ 25 prompts et 2 h. Aucune limite atteinte. Au point du milieu, il restait 69 % de la session de 5 h et 75 % de la semaine. Gemini a très peu servi en quota. Un blocage côté Gemini au début : "Verify your Google account", réglé par le chef. | Skill `quota` lancé pendant la session. |
