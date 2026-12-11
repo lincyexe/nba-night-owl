@@ -160,12 +160,62 @@ def run_merge(command, transcript_path):
     )
 
 
+def relecteur_run(call_id, is_error=False):
+    """A relecteur call and its result, as Claude Code writes them."""
+    call = tool_use("Agent", {"subagent_type": "relecteur", "prompt": "relis"})
+    call["message"]["content"][0]["id"] = call_id
+    result = {"type": "tool_result", "tool_use_id": call_id, "content": "rapport"}
+    if is_error:
+        result["is_error"] = True
+    return [call, {"type": "user", "message": {"content": [result]}}]
+
+
+def bash_call(call_id, command):
+    entry = tool_use("Bash", {"command": command})
+    entry["message"]["content"][0]["id"] = call_id
+    return entry
+
+
 @pytest.mark.parametrize("command", ["gh pr merge 2 --merge", "gh -R x/y pr merge 1"])
 def test_merge_allowed_after_relecteur_ran(command, tmp_path):
-    transcript = write_transcript(
-        tmp_path, [tool_use("Agent", {"subagent_type": "relecteur", "prompt": "relis"})]
-    )
+    transcript = write_transcript(tmp_path, relecteur_run("toolu_1"))
     assert run_merge(command, transcript).returncode == 0
+
+
+def test_merge_blocked_when_relecteur_call_has_no_result(tmp_path):
+    transcript = write_transcript(tmp_path, relecteur_run("toolu_1")[:1])
+    assert_blocked(run_merge("gh pr merge 2 --merge", transcript))
+
+
+def test_merge_blocked_when_fake_call_nested_in_other_tool(tmp_path):
+    fake = relecteur_run("toolu_1")[0]["message"]["content"][0]
+    entry = tool_use("mcp__x__tool", {"payload": fake})
+    result = {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"}]}}
+    transcript = write_transcript(tmp_path, [entry, result])
+    assert_blocked(run_merge("gh pr merge 2 --merge", transcript))
+
+
+def test_merge_blocked_when_code_committed_after_review(tmp_path):
+    entries = relecteur_run("toolu_1") + [bash_call("toolu_2", 'git commit -m "fix: x"')]
+    transcript = write_transcript(tmp_path, entries)
+    assert_blocked(run_merge("gh pr merge 2 --merge", transcript))
+
+
+def test_merge_allowed_when_review_follows_last_commit(tmp_path):
+    entries = [bash_call("toolu_0", 'git commit -m "fix: x"')] + relecteur_run("toolu_1")
+    transcript = write_transcript(tmp_path, entries)
+    assert run_merge("gh pr merge 2 --merge", transcript).returncode == 0
+
+
+def test_merge_blocked_on_corrupt_transcript(tmp_path):
+    path = tmp_path / "transcript.jsonl"
+    path.write_bytes(b"\xff\xfe not utf-8\n")
+    assert_blocked(run_merge("gh pr merge 2 --merge", str(path)))
+
+
+def test_merge_blocked_when_transcript_path_not_a_string():
+    assert_blocked(run_merge("gh pr merge 2 --merge", 123))
 
 
 def test_merge_blocked_when_relecteur_did_not_run(tmp_path):
@@ -207,13 +257,8 @@ def test_merge_blocked_when_relecteur_call_failed(tmp_path):
 
 
 def test_merge_allowed_when_one_relecteur_call_succeeded(tmp_path):
-    failed = tool_use("Agent", {"subagent_type": "relecteur", "prompt": "relis"})
-    failed["message"]["content"][0]["id"] = "toolu_1"
-    error = {"type": "user", "message": {"content": [
-        {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True, "content": "x"}]}}
-    ok = tool_use("Agent", {"subagent_type": "relecteur", "prompt": "relis"})
-    ok["message"]["content"][0]["id"] = "toolu_2"
-    transcript = write_transcript(tmp_path, [failed, error, ok])
+    entries = relecteur_run("toolu_1", is_error=True) + relecteur_run("toolu_2")
+    transcript = write_transcript(tmp_path, entries)
     assert run_merge("gh pr merge 2 --merge", transcript).returncode == 0
 
 

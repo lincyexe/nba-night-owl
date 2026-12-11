@@ -12,7 +12,10 @@ session, read from the transcript Claude Code passes as `transcript_path`.
 
 Scope: this hook catches mistakes, not a deliberate bypass. Shell variables
 (`B=main; git push origin $B`), command substitution and globs (`cat .en*`)
-are not resolved. Unreadable input is let through with a warning (fail open).
+are not resolved. Unreadable input is let through with a warning (fail open),
+but an unreadable transcript blocks the merge (fail closed). Known limits of
+the review gate: `gh api graphql` mutations are not inspected, and an agent
+able to write the transcript file could forge a review.
 """
 
 import json
@@ -131,41 +134,64 @@ def check_push(args, cwd):
 
 
 def relecteur_ran(transcript_path):
-    """True if the transcript holds a relecteur agent call that did not fail."""
-    if not transcript_path:
+    """True if a relecteur call succeeded after the last `git commit`.
+
+    Only the top-level content blocks of "assistant" (tool calls) and "user"
+    (tool results) entries are read. A call counts once its result is in the
+    transcript without `is_error`. Any unreadable transcript means no review
+    (fail closed).
+    """
+    if not isinstance(transcript_path, str) or not transcript_path:
         return False
-    calls = []  # ids of relecteur calls (None when the call has no id)
-    failed = set()  # tool_use ids whose result is an error
     try:
-        with open(transcript_path, encoding="utf-8") as transcript:
-            for line in transcript:
-                try:
-                    entry = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                _collect(entry, calls, failed)
-    except OSError:
+        return _review_after_last_commit(transcript_path)
+    except Exception:
         return False
-    return any(call_id is None or call_id not in failed for call_id in calls)
 
 
-def _collect(node, calls, failed):
-    if isinstance(node, dict):
-        tool_input = node.get("input")
-        if (
-            node.get("type") == "tool_use"
-            and node.get("name") in ("Agent", "Task")
-            and isinstance(tool_input, dict)
-            and tool_input.get("subagent_type") == "relecteur"
-        ):
-            calls.append(node.get("id"))
-        if node.get("type") == "tool_result" and node.get("is_error"):
-            failed.add(node.get("tool_use_id"))
-        for value in node.values():
-            _collect(value, calls, failed)
-    elif isinstance(node, list):
-        for value in node:
-            _collect(value, calls, failed)
+def _review_after_last_commit(transcript_path):
+    pending = {}  # relecteur tool_use id -> position of the call
+    reviews = []  # positions of relecteur calls that succeeded
+    last_commit = -1
+    with open(transcript_path, encoding="utf-8") as transcript:
+        for position, line in enumerate(transcript):
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(entry, dict) or entry.get("type") not in ("assistant", "user"):
+                continue
+            content = (entry.get("message") or {}).get("content")
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                tool_input = block.get("input") if isinstance(block.get("input"), dict) else {}
+                if block.get("type") == "tool_use":
+                    if (
+                        block.get("name") in ("Agent", "Task")
+                        and tool_input.get("subagent_type") == "relecteur"
+                        and block.get("id")
+                    ):
+                        pending[block["id"]] = position
+                    elif block.get("name") == "Bash" and _is_commit(tool_input.get("command")):
+                        last_commit = position
+                elif block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
+                    if not block.get("is_error"):
+                        reviews.append(pending[block["tool_use_id"]])
+    return any(review > last_commit for review in reviews)
+
+
+def _is_commit(command):
+    if not isinstance(command, str):
+        return False
+    for tokens in segments(tokenize(command)):
+        tokens = strip_prefix(tokens)
+        if tokens and os.path.basename(tokens[0]) == "git":
+            if git_subcommand(tokens[1:])[0] == "commit":
+                return True
+    return False
 
 
 def check_merge(transcript_path):
