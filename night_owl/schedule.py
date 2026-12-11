@@ -93,6 +93,7 @@ def _parse_start(path, label, value):
     # An ambiguous autumn time (01:30 twice) keeps its first occurrence (fold=0).
     try:
         round_trip = start.astimezone(timezone.utc).astimezone(NEW_YORK).replace(tzinfo=None)
+        start.astimezone(PARIS)  # must also be representable once displayed in Paris
     except OverflowError:
         raise error from None
     if round_trip != naive:

@@ -124,9 +124,11 @@ def test_bad_start_format_is_a_clear_error(debut, tmp_path):
         load_games(write_calendar(tmp_path, [game(debut=debut)]))
 
 
-def test_start_at_end_of_time_is_a_clear_error(tmp_path):
+@pytest.mark.parametrize("debut", ["9999-12-31T23:59", "9999-12-31T18:00"])
+def test_start_at_end_of_time_is_a_clear_error(debut, tmp_path):
+    # 18:00 survives the UTC round trip but overflows once converted to Paris.
     with pytest.raises(ScheduleError, match="m1"):
-        load_games(write_calendar(tmp_path, [game(debut="9999-12-31T23:59")]))
+        load_games(write_calendar(tmp_path, [game(debut=debut)]))
 
 
 def test_deeply_nested_json_is_a_clear_error(tmp_path):
