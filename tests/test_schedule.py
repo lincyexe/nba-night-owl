@@ -181,3 +181,11 @@ def test_error_message_names_the_file(tmp_path):
 def test_start_rejects_trailing_newline_and_non_latin_digits(debut, tmp_path):
     with pytest.raises(ScheduleError, match='"debut" doit être au format'):
         load_games(write_calendar(tmp_path, [game(debut=debut)]))
+
+
+def test_integer_too_long_for_json_is_a_clear_error(tmp_path):
+    # Python refuses to parse integers over 4300 digits (ValueError, not JSONDecodeError).
+    path = tmp_path / "calendrier.json"
+    path.write_text("[" + "1" * 5000 + "]", encoding="utf-8")
+    with pytest.raises(ScheduleError, match="JSON invalide"):
+        load_games(path)

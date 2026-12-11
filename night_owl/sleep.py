@@ -133,6 +133,8 @@ def load_settings(path) -> tuple[Settings, bool]:
         raise SleepError(f"{path} : JSON invalide (ligne {error.lineno}).") from None
     except RecursionError:
         raise SleepError(f"{path} : JSON invalide (structure trop imbriquée).") from None
+    except ValueError:  # e.g. an integer over 4300 digits; after UnicodeDecodeError
+        raise SleepError(f"{path} : JSON invalide (valeur illisible).") from None
 
     if not isinstance(raw, dict):
         raise SleepError(f"{path} : les réglages doivent être un objet JSON.")

@@ -335,3 +335,10 @@ def test_huge_min_sleep_in_file_is_a_clear_error(tmp_path):
     path.write_text('{"reveil": %s, "sommeil_min_heures": 1%s}' % (json.dumps(reveil), "0" * 400), encoding="utf-8")
     with pytest.raises(SleepError, match="sommeil_min_heures"):
         load_settings(path)
+
+
+def test_integer_too_long_in_settings_is_a_clear_error(tmp_path):
+    path = tmp_path / "reglages.json"
+    path.write_text('{"sommeil_min_heures": ' + "1" * 5000 + "}", encoding="utf-8")
+    with pytest.raises(SleepError, match="JSON invalide"):
+        load_settings(path)

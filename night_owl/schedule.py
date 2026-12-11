@@ -56,6 +56,8 @@ def load_games(path):
         raise ScheduleError(f"{path} : JSON invalide (structure trop imbriquée).") from None
     except (OSError, UnicodeDecodeError) as error:
         raise ScheduleError(f"{path} : lecture impossible ({error}).") from None
+    except ValueError:  # e.g. an integer over 4300 digits; after UnicodeDecodeError
+        raise ScheduleError(f"{path} : JSON invalide (valeur illisible).") from None
 
     if not isinstance(raw, list):
         raise ScheduleError(f"{path} : le calendrier doit être une liste de matchs.")
