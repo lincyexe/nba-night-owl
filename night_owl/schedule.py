@@ -75,10 +75,25 @@ def load_games(path):
     return games
 
 
+def _encodable(value):
+    """False for text that cannot be written as UTF-8 (lone surrogates such as \\ud800)."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _check_encodable(path, label, key, value):
+    if not _encodable(value):  # never echo the value: printing it would crash
+        raise ScheduleError(f"{path} : {label}, \"{key}\" contient un caractère invalide.")
+
+
 def _text(path, label, entry, key):
     value = entry[key]
     if not isinstance(value, str) or not value.strip():
         raise ScheduleError(f"{path} : {label}, \"{key}\" doit être un texte non vide.")
+    _check_encodable(path, label, key, value)
     return value.strip()
 
 
@@ -114,6 +129,7 @@ def _parse_broadcaster(path, label, entry):
         return None
     if not isinstance(value, str):
         raise ScheduleError(f"{path} : {label}, \"diffusion\" doit être un texte ou null.")
+    _check_encodable(path, label, "diffusion", value)
     return value.strip() or None
 
 
@@ -123,7 +139,7 @@ def _parse_game(path, index, entry):
         raise ScheduleError(f"{path} : {label} n'est pas un objet JSON.")
     for key in REQUIRED_KEYS:
         if key not in entry:
-            if isinstance(entry.get("id"), str) and entry["id"].strip():
+            if isinstance(entry.get("id"), str) and entry["id"].strip() and _encodable(entry["id"]):
                 label = f"match {entry['id'].strip()}"
             raise ScheduleError(f"{path} : {label}, clé \"{key}\" manquante.")
     game_id = _text(path, label, entry, "id")

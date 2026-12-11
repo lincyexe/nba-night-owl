@@ -251,3 +251,32 @@ def test_missing_calendar_suggests_maj(tmp_path):
         'Erreur : data/calendrier.json : fichier introuvable. Lancer "python3 -m night_owl maj" '
         "pour télécharger les matchs, ou copier data/exemple/calendrier.json.\n"
     )
+
+
+import pytest
+
+
+@pytest.mark.parametrize("key", ["id", "domicile", "exterieur", "diffusion"])
+def test_lone_surrogate_in_calendar_is_a_clear_error(key, tmp_path):
+    # "\ud800" is valid JSON but cannot be printed or written as UTF-8.
+    project = make_project(tmp_path, calendar=None)
+    (project / "data").mkdir()
+    game = '{"id": "m1", "debut": "2027-01-20T13:00", "domicile": "Knicks", "exterieur": "Celtics", "diffusion": "beIN"}'
+    game = game.replace(f'"{key}": "', f'"{key}": "K\\ud800', 1)
+    (project / "data" / "calendrier.json").write_text(f"[{game}]", encoding="utf-8")
+    result = run_cli(["ce-soir", "--date", "2027-01-20"], project)
+    assert result.returncode == 1
+    label = "match n°1" if key == "id" else "match m1"
+    assert result.stderr == (
+        f'Erreur : data/calendrier.json : {label}, "{key}" contient un caractère invalide.\n'
+    )
+
+
+def test_lone_surrogate_id_with_missing_key_is_a_clear_error(tmp_path):
+    project = make_project(tmp_path, calendar=None)
+    (project / "data").mkdir()
+    (project / "data" / "calendrier.json").write_text('[{"id": "K\\ud800"}]', encoding="utf-8")
+    result = run_cli(["ce-soir", "--date", "2027-01-20"], project)
+    assert result.returncode == 1
+    assert result.stderr == 'Erreur : data/calendrier.json : match n°1, clé "debut" manquante.\n'
+

@@ -10,6 +10,7 @@ python3 -m night_owl reveil lundi 07:30  # ton heure de réveil, jour par jour
 python3 -m night_owl sommeil 7           # sommeil minimum en heures
 python3 -m night_owl ce-soir             # matchs de la nuit en heure de Paris : en direct ou replay
 python3 -m night_owl page                # les 7 prochaines nuits sur une page web locale (navigateur)
+python3 -m night_owl ce-soir --ics soiree.ics  # matchs en direct dans un agenda, rappel 15 min avant
 python3 -m pytest                        # tests (sans réseau)
 ```
 
@@ -18,3 +19,5 @@ Où regarder : remplis `data/diffusion.json` (modèle : `data/diffusion.example.
 Données : API publique non officielle d'ESPN (`site.api.espn.com`), sans clé, pour un usage personnel ; elle peut changer sans préavis. Sans réseau, copie `data/exemple/calendrier.json` dans `data/`.
 
 Projet réalisé pendant le workshop vibecoding Epitech ; cadrage et règles dans [CLAUDE.md](CLAUDE.md).
+
+Le rappel 15 minutes avant le match est respecté par Apple Calendrier, Outlook et Thunderbird ; Google Agenda l'ignore à l'import et applique ses propres rappels par défaut.
