@@ -108,8 +108,11 @@ def _night_section(day, games, settings):
     return lines
 
 
-def render_page(nights, settings, used_defaults, updated_at):
-    """Return the HTML page for `nights`, a list of (date, games sorted by start)."""
+def render_document(intro, header_lines, body_lines, footer_lines, extra_style=""):
+    """Return a full static page: shared head, style, title and footer frame.
+
+    `intro` is plain text (escaped here); the *_lines are already escaped HTML.
+    """
     lines = [
         "<!DOCTYPE html>",
         '<html lang="fr">',
@@ -117,30 +120,41 @@ def render_page(nights, settings, used_defaults, updated_at):
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         "<title>NBA Night Owl</title>",
-        f"<style>{STYLE}</style>",
+        f"<style>{STYLE}{extra_style}</style>",
         "</head>",
         "<body>",
         "<main>",
         "<header>",
         "<h1>NBA Night <span>Owl</span></h1>",
-        '<p class="meta">Les matchs des prochaines nuits, en heure de Paris, '
-        "avec le verdict selon ton heure de réveil.</p>",
-        *_settings_lines(settings, used_defaults, updated_at),
+        f'<p class="meta">{_e(intro)}</p>',
+        *header_lines,
         "</header>",
-    ]
-    for day, games in nights:
-        lines.extend(_night_section(day, games, settings))
-    lines.extend([
+        *body_lines,
         "<footer>",
-        "<p>En direct : assez de sommeil avant ton réveil. Replay : à regarder le lendemain.</p>",
-        "<p>Source des matchs : ESPN (API publique non officielle), via la commande maj. "
-        "Page générée sur ton ordinateur, sans aucun score.</p>",
+        *footer_lines,
         "</footer>",
         "</main>",
         "</body>",
         "</html>",
-    ])
+    ]
     return "\n".join(lines) + "\n"
+
+
+def render_page(nights, settings, used_defaults, updated_at):
+    """Return the HTML page for `nights`, a list of (date, games sorted by start)."""
+    body = []
+    for day, games in nights:
+        body.extend(_night_section(day, games, settings))
+    return render_document(
+        "Les matchs des prochaines nuits, en heure de Paris, avec le verdict selon ton heure de réveil.",
+        _settings_lines(settings, used_defaults, updated_at),
+        body,
+        [
+            "<p>En direct : assez de sommeil avant ton réveil. Replay : à regarder le lendemain.</p>",
+            "<p>Source des matchs : ESPN (API publique non officielle), via la commande maj. "
+            "Page générée sur ton ordinateur, sans aucun score.</p>",
+        ],
+    )
 
 
 def write_page(path, content):

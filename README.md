@@ -11,6 +11,7 @@ python3 -m night_owl sommeil 7           # sommeil minimum en heures
 python3 -m night_owl ce-soir             # matchs de la nuit en heure de Paris : en direct ou replay
 python3 -m night_owl page                # les 7 prochaines nuits sur une page web locale (navigateur)
 python3 -m night_owl ce-soir --ics soiree.ics  # matchs en direct dans un agenda, rappel 15 min avant
+python3 -m night_owl brief               # brief.html : les replays de la nuit, serrés ou sans suspense, sans score
 python3 -m pytest                        # tests (sans réseau)
 ```
 

@@ -6,10 +6,12 @@ User-facing errors go to stderr with exit code 1, never as a traceback.
 import argparse
 import re
 import sys
+import unicodedata
 import webbrowser
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from night_owl.brief import DULL, POSTPONED, TIGHT, ResultsError, group_games, load_results, render_brief
 from night_owl.ics import live_games, render_calendar
 from night_owl.labels import long_date, short_start
 from night_owl.nba import NbaError, update
@@ -29,6 +31,8 @@ from night_owl.sleep import (
 
 DATA_DIR = Path("data")
 CALENDAR_PATH = DATA_DIR / "calendrier.json"
+RESULTS_PATH = DATA_DIR / "resultats.json"
+DEFAULT_BRIEF = "brief.html"
 DEFAULT_DAYS = 7
 MAX_DAYS = 31
 DAYS_PATTERN = re.compile(r"[0-9]{1,2}")  # fullmatch, ASCII digits
@@ -72,6 +76,10 @@ def build_parser():
     refresh.add_argument("--date", help="à partir du AAAA-MM-JJ (défaut : aujourd'hui à Paris)")
     refresh.add_argument("--jours", default=str(DEFAULT_DAYS),
                          help=f"nombre de jours à partir de la date (défaut : {DEFAULT_DAYS}, max {MAX_DAYS})")
+    morning = commands.add_parser("brief", help="le brief du matin sans aucun score")
+    morning.add_argument("--date", help="date du réveil AAAA-MM-JJ, classe la nuit de la veille "
+                                        "(défaut : aujourd'hui à Paris)")
+    morning.add_argument("--out", default=DEFAULT_BRIEF, help=f"fichier HTML (défaut : {DEFAULT_BRIEF})")
     web = commands.add_parser("page", help="les prochaines nuits sur une page web locale")
     web.add_argument("--date", help="à partir de la nuit du AAAA-MM-JJ (défaut : aujourd'hui à Paris)")
     web.add_argument("--jours", default=str(DEFAULT_DAYS),
@@ -110,11 +118,26 @@ def format_night(games, day, settings=None):
     return "\n".join(lines)
 
 
-def parse_ics_path(text):
-    """Only a real `.ics` file name: never overwrite the calendar or the settings."""
-    if not text.endswith(".ics") or Path(text).name == ".ics" or "\x00" in text:
-        raise UsageError(f"fichier agenda invalide \"{text}\", il doit finir par .ics.")
+def _printable_name(text):
+    """False for a file name that cannot be printed safely: not UTF-8, or control characters."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return all(unicodedata.category(char) not in ("Cc", "Zl", "Zp") for char in text)
+
+
+def _output_path(text, suffix, kind):
+    """Only a real `<name><suffix>` file: never overwrite the calendar or the settings."""
+    if not _printable_name(text):  # never echo it: printing it could crash or garble the terminal
+        raise UsageError(f"{kind} invalide : nom illisible.")
+    if not text.endswith(suffix) or Path(text).name == suffix:
+        raise UsageError(f"{kind} invalide \"{text}\", il doit finir par {suffix}.")
     return Path(text)
+
+
+def parse_ics_path(text):
+    return _output_path(text, ".ics", "fichier agenda")
 
 
 def run_tonight(args, now):
@@ -180,14 +203,11 @@ def run_refresh(args, now, opener):
 
 
 def parse_page_path(text):
-    """Only a real `.html` file name: never overwrite the calendar or the settings."""
-    if not text.endswith(".html") or Path(text).name == ".html" or "\x00" in text:
-        raise UsageError(f"fichier de sortie invalide \"{text}\", il doit finir par .html.")
-    return Path(text)
+    return _output_path(text, ".html", "fichier de sortie")
 
 
 def _update_time(path):
-    """Last `maj` (calendar modification time) in Paris, or None if unreadable."""
+    """Last `maj` (modification time of a data file) in Paris, or None if unreadable."""
     try:
         return datetime.fromtimestamp(path.stat().st_mtime, PARIS)
     except (OSError, OverflowError, ValueError):
@@ -221,6 +241,29 @@ def run_page(args, now, browser_open):
     return 0
 
 
+def _count(number, word):
+    return f"{number} {word}{'s' if number > 1 else ''}"
+
+
+def run_brief(args, now):
+    out = parse_page_path(args.out)
+    wake_day = parse_day(args.date) if args.date is not None else now.astimezone(PARIS).date()
+    try:
+        night = wake_day - timedelta(days=1)
+    except OverflowError:
+        raise UsageError("dates hors limites pour brief.") from None
+    games = load_games(CALENDAR_PATH)
+    results = load_results(RESULTS_PATH, {game.id for game in games})
+    groups = group_games(games_of_night(games, night), results)
+    write_page(out, render_brief(night, groups, _update_time(RESULTS_PATH)))
+    # Counts only: never a score.
+    print(
+        f"Brief écrit : {args.out} ({_count(len(groups[TIGHT]), 'serré')}, "
+        f"{len(groups[DULL])} sans suspense, {_count(len(groups[POSTPONED]), 'reporté')})."
+    )
+    return 0
+
+
 def main(argv=None, now=None, opener=None, browser_open=None):
     """Run the CLI and return the exit code. `now` and the I/O are injectable for tests."""
     now = now or datetime.now(PARIS)
@@ -237,7 +280,9 @@ def main(argv=None, now=None, opener=None, browser_open=None):
             return run_refresh(args, now, opener)
         if args.command == "page":
             return run_page(args, now, browser_open or webbrowser.open)
-        raise UsageError("commande manquante. Commandes : ce-soir, reveil, sommeil, maj, page.")
-    except (UsageError, ScheduleError, SleepError, NbaError, PageError) as error:
+        if args.command == "brief":
+            return run_brief(args, now)
+        raise UsageError("commande manquante. Commandes : ce-soir, reveil, sommeil, maj, page, brief.")
+    except (UsageError, ScheduleError, SleepError, NbaError, PageError, ResultsError) as error:
         print(f"Erreur : {error}", file=sys.stderr)
         return 1
