@@ -119,12 +119,15 @@ def format_night(games, day, settings=None):
 
 
 def _printable_name(text):
-    """False for a file name that cannot be printed safely: not UTF-8, or control characters."""
+    """False for a name that cannot be printed safely: not UTF-8, control or format characters.
+
+    Format characters (Cf) include U+202E, which would print the name backwards.
+    """
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
         return False
-    return all(unicodedata.category(char) not in ("Cc", "Zl", "Zp") for char in text)
+    return all(unicodedata.category(char) not in ("Cc", "Cf", "Zl", "Zp") for char in text)
 
 
 def _output_path(text, suffix, kind):
@@ -137,6 +140,7 @@ def _output_path(text, suffix, kind):
 
 
 def parse_ics_path(text):
+    """The `--ics` file: a printable name ending with .ics."""
     return _output_path(text, ".ics", "fichier agenda")
 
 
@@ -203,6 +207,7 @@ def run_refresh(args, now, opener):
 
 
 def parse_page_path(text):
+    """The `--out` file of page and brief: a printable name ending with .html."""
     return _output_path(text, ".html", "fichier de sortie")
 
 

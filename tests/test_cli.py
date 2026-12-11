@@ -8,6 +8,8 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from night_owl.cli import main
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -253,8 +255,6 @@ def test_missing_calendar_suggests_maj(tmp_path):
     )
 
 
-import pytest
-
 
 @pytest.mark.parametrize("key", ["id", "domicile", "exterieur", "diffusion"])
 def test_lone_surrogate_in_calendar_is_a_clear_error(key, tmp_path):
@@ -279,4 +279,3 @@ def test_lone_surrogate_id_with_missing_key_is_a_clear_error(tmp_path):
     result = run_cli(["ce-soir", "--date", "2027-01-20"], project)
     assert result.returncode == 1
     assert result.stderr == 'Erreur : data/calendrier.json : match n°1, clé "debut" manquante.\n'
-
