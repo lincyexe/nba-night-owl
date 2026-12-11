@@ -63,16 +63,45 @@ def test_missing_calendar_is_exit_1(tmp_path):
     assert "Traceback" not in result.stderr
 
 
+def test_march_dst_line_in_cli(tmp_path):
+    calendar = [{"id": "m9", "debut": "2027-03-17T19:30", "domicile": "Nuggets", "exterieur": "Suns"}]
+    result = run_cli(["ce-soir", "--date", "2027-03-17"], make_project(tmp_path, calendar))
+    assert result.returncode == 0, result.stderr
+    assert "jeu. 18/03 00:30  Suns @ Nuggets - diffuseur inconnu" in result.stdout
+
+
 def test_no_command_is_exit_1(tmp_path):
     result = run_cli([], make_project(tmp_path))
     assert result.returncode == 1
+    assert "commande manquante" in result.stderr
     assert "Traceback" not in result.stderr
 
 
 def test_unknown_command_is_exit_1(tmp_path):
     result = run_cli(["demain"], make_project(tmp_path))
     assert result.returncode == 1
+    assert "choix invalide" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+def test_unknown_option_message_is_in_french(tmp_path):
+    result = run_cli(["ce-soir", "--foo"], make_project(tmp_path))
+    assert result.returncode == 1
+    assert "arguments inconnus" in result.stderr
+
+
+def test_extreme_date_is_exit_1_without_traceback(tmp_path):
+    result = run_cli(["ce-soir", "--date", "9999-12-31"], make_project(tmp_path))
+    assert result.returncode == 1
+    assert "date invalide" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_compact_date_is_rejected(tmp_path):
+    # date.fromisoformat alone would accept 20270120.
+    result = run_cli(["ce-soir", "--date", "20270120"], make_project(tmp_path))
+    assert result.returncode == 1
+    assert "date invalide" in result.stderr
 
 
 def test_default_date_is_today_in_paris(tmp_path, monkeypatch, capsys):

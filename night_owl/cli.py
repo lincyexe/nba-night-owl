@@ -4,6 +4,7 @@ User-facing errors go to stderr with exit code 1, never as a traceback.
 """
 
 import argparse
+import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -19,8 +20,20 @@ class UsageError(Exception):
     """Bad command line, reported like any other user error."""
 
 
+ARGPARSE_MESSAGES = [
+    ("unrecognized arguments:", "arguments inconnus :"),
+    ("invalid choice:", "choix invalide :"),
+    ("the following arguments are required:", "arguments obligatoires manquants :"),
+    ("expected one argument", "une valeur est attendue"),
+    ("(choose from", "(choix possibles :"),
+]
+DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
 class Parser(argparse.ArgumentParser):
     def error(self, message):
+        for english, french in ARGPARSE_MESSAGES:
+            message = message.replace(english, french)
         raise UsageError(message)
 
 
@@ -33,10 +46,16 @@ def build_parser():
 
 
 def parse_day(text):
+    error = UsageError(f"date invalide \"{text}\", format attendu AAAA-MM-JJ.")
+    if not DATE_PATTERN.match(text):
+        raise error
     try:
-        return date.fromisoformat(text)
+        day = date.fromisoformat(text)
     except ValueError:
-        raise UsageError(f"date invalide \"{text}\", format attendu AAAA-MM-JJ.") from None
+        raise error from None
+    if day == date.max:  # the night ends the next day, which does not exist
+        raise error
+    return day
 
 
 def long_date(day):

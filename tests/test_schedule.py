@@ -104,14 +104,57 @@ def test_calendar_must_be_a_list(tmp_path):
 def test_missing_key_is_a_clear_error(key, tmp_path):
     entry = game()
     del entry[key]
-    with pytest.raises(ScheduleError, match=key):
+    with pytest.raises(ScheduleError, match=f'clé "{key}" manquante'):
         load_games(write_calendar(tmp_path, [entry]))
 
 
-@pytest.mark.parametrize("debut", ["2027-01-20 19:30", "2027-01-20T19:30-05:00", "20/01/2027 19:30", "2027-02-30T19:30"])
+@pytest.mark.parametrize(
+    "debut",
+    [
+        "2027-01-20 19:30",
+        "2027-01-20T19:30-05:00",
+        "20/01/2027 19:30",
+        "2027-02-30T19:30",
+        "2027-1-20T9:30",  # strptime alone would accept it
+        123,
+    ],
+)
 def test_bad_start_format_is_a_clear_error(debut, tmp_path):
-    with pytest.raises(ScheduleError, match="m1"):
+    with pytest.raises(ScheduleError, match=r'match m1, "debut" doit être au format'):
         load_games(write_calendar(tmp_path, [game(debut=debut)]))
+
+
+def test_start_in_new_york_dst_gap_is_rejected(tmp_path):
+    # 02:30 does not exist in New York on 14/03/2027 (clocks jump to 03:00).
+    with pytest.raises(ScheduleError, match="n'existe pas à New York"):
+        load_games(write_calendar(tmp_path, [game(debut="2027-03-14T02:30")]))
+
+
+@pytest.mark.parametrize(
+    "field, value",
+    [("id", ""), ("id", 7), ("domicile", None), ("domicile", "  "), ("exterieur", {"x": 1})],
+)
+def test_text_fields_must_be_non_empty_strings(field, value, tmp_path):
+    entry = game()
+    entry[field] = value
+    with pytest.raises(ScheduleError, match=f'"{field}" doit être un texte non vide'):
+        load_games(write_calendar(tmp_path, [entry]))
+
+
+@pytest.mark.parametrize("value", [["a"], 5, {"x": 1}])
+def test_broadcaster_must_be_text_or_null(value, tmp_path):
+    with pytest.raises(ScheduleError, match='"diffusion" doit être un texte'):
+        load_games(write_calendar(tmp_path, [game(diffusion=value)]))
+
+
+def test_null_broadcaster_is_unknown(tmp_path):
+    assert load_one(tmp_path, diffusion=None).broadcaster_label == "diffuseur inconnu"
+
+
+def test_duplicate_id_is_an_error(tmp_path):
+    path = write_calendar(tmp_path, [game("m1"), game("m1", debut="2027-01-21T19:30")])
+    with pytest.raises(ScheduleError, match='id "m1" en double'):
+        load_games(path)
 
 
 def test_error_message_names_the_file(tmp_path):
