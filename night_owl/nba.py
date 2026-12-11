@@ -49,8 +49,10 @@ class EspnOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
 _ESPN_OPENER = urllib.request.build_opener(EspnOnlyRedirectHandler)
 
 
-def fetch_day(us_date, opener=_ESPN_OPENER.open):
+def fetch_day(us_date, opener=None):
     """Return ESPN's scoreboard payload for one US date."""
+    if opener is None:
+        opener = _ESPN_OPENER.open  # looked up at call time: redirects stay on ESPN
     url = ESPN_URL.format(f"{us_date:%Y%m%d}")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     label = f"ESPN ({us_date:%d/%m/%Y})"
@@ -105,11 +107,11 @@ def _new_york_start(event_id, value):
         local = start.astimezone(NEW_YORK)
         # The file stores a wall-clock time without offset: it must read back
         # to the same instant (not the case during the autumn repeated hour).
-        reread = local.replace(tzinfo=None).replace(tzinfo=NEW_YORK)
+        reread = local.replace(tzinfo=None, fold=0).replace(tzinfo=NEW_YORK)
         same_instant = reread.astimezone(timezone.utc) == start.astimezone(timezone.utc)
     except (OverflowError, ValueError):
         raise _structure_error(event_id, "date") from None
-    if not same_instant or local.fold:
+    if not same_instant:  # second occurrence of the repeated autumn hour
         raise _structure_error(event_id, "heure ambiguë à New York")
     return local.strftime("%Y-%m-%dT%H:%M")
 
@@ -220,11 +222,7 @@ def _replace_both(data_dir, calendar, results):
         try:
             os.replace(temps[1], results_path)
         except OSError:
-            if old_calendar is None:
-                calendar_path.unlink(missing_ok=True)
-            else:
-                restore = _write_temp_bytes(calendar_path, old_calendar)
-                os.replace(restore, calendar_path)
+            _restore(calendar_path, old_calendar, data_dir)
             raise
     except OSError:
         raise NbaError(f"{data_dir} : écriture impossible, anciens fichiers conservés.") from None
@@ -233,15 +231,35 @@ def _replace_both(data_dir, calendar, results):
             tmp.unlink(missing_ok=True)
 
 
+def _restore(calendar_path, old_calendar, data_dir):
+    """Put the previous calendar back after the results could not be replaced."""
+    restore = None
+    try:
+        if old_calendar is None:
+            calendar_path.unlink(missing_ok=True)
+        else:
+            restore = _write_temp_bytes(calendar_path, old_calendar)
+            os.replace(restore, calendar_path)
+    except OSError:
+        raise NbaError(f"{data_dir} : écriture interrompue, fichiers incohérents : relancer maj.") from None
+    finally:
+        if restore is not None:
+            Path(restore).unlink(missing_ok=True)
+
+
 def _write_temp_bytes(path, content):
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(content)
-    os.chmod(tmp, 0o644)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content)
+        os.chmod(tmp, 0o644)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
     return tmp
 
 
-def update(day, days, data_dir, opener=urllib.request.urlopen):
+def update(day, days, data_dir, opener=None):
     """Download US dates day-1 .. day+days-1 and replace the local files.
 
     Nothing is written unless every day was downloaded and parsed.

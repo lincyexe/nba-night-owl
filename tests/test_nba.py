@@ -393,7 +393,7 @@ def test_redirect_inside_espn_is_allowed():
     assert handler.redirect_request(request, None, 302, "Found", {}, "https://site.api.espn.com/y") is not None
 
 
-@pytest.mark.parametrize("status", ["STATUS_CANCELED", "STATUS_POSTPONED", "STATUS_FORFEIT"])
+@pytest.mark.parametrize("status", ["STATUS_CANCELED", "STATUS_POSTPONED", "STATUS_FORFEIT", "STATUS_SUSPENDED"])
 def test_cancelled_games_marked_completed_have_no_result(status):
     event = espn_event("1", "2027-01-21T00:30Z", status=status, completed=True, period=4,
                        home_score="187", away_score="143")
@@ -413,3 +413,39 @@ def test_no_score_in_calendar_file_or_on_bad_away_score(tmp_path, monkeypatch, c
     assert code == 1
     assert err == "Erreur : ESPN : structure inattendue pour le match espn-2 (score illisible).\n"
     assert not any(s in out + err for s in SPOILERS)
+
+
+def test_update_uses_the_espn_only_opener_by_default(tmp_path, monkeypatch):
+    class Recorder:
+        def __init__(self):
+            self.open = FakeOpener({"20270120": payload(FINAL_OT)})
+
+    recorder = Recorder()
+    monkeypatch.setattr(nba, "_ESPN_OPENER", recorder)
+    update(date(2027, 1, 20), 1, tmp_path)
+    assert len(recorder.open.urls) == 2
+
+
+def test_default_opener_filters_redirects():
+    assert any(isinstance(h, nba.EspnOnlyRedirectHandler) for h in nba._ESPN_OPENER.handlers)
+
+
+def test_failed_restore_says_files_are_inconsistent(tmp_path, monkeypatch, capsys):
+    data = old_files(tmp_path)
+    real_replace = os.replace
+
+    def flaky_replace(src, dst):
+        if str(dst).endswith("resultats.json"):
+            raise PermissionError("denied")
+        return real_replace(src, dst)
+
+    def full_disk(path, content):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(nba.os, "replace", flaky_replace)
+    monkeypatch.setattr(nba, "_write_temp_bytes", full_disk)
+    code, _, err = run_maj(tmp_path, monkeypatch, capsys, FakeOpener({"20270120": payload(FINAL_OT)}),
+                           "--date", "2027-01-20", "--jours", "1")
+    assert code == 1
+    assert err == "Erreur : data : écriture interrompue, fichiers incohérents : relancer maj.\n"
+    assert sorted(p.name for p in data.iterdir()) == ["calendrier.json", "resultats.json"]
