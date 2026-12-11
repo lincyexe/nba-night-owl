@@ -229,7 +229,7 @@ def test_control_and_unicode_line_breaks_never_reach_the_file(bad, tmp_path, mon
     assert "SUMMARY:Celtics @ Kni cks" in lines
 
 
-@pytest.mark.parametrize("name", ["a\x00b.ics", "\udcff.ics", "a\nb.ics"])
+@pytest.mark.parametrize("name", ["a\x00b.ics", "\udcff.ics", "a\nb.ics", "a\u202eb.ics"])
 def test_unprintable_ics_name_is_refused_without_echo(name, tmp_path, monkeypatch, capsys):
     project(tmp_path, monkeypatch)
     code, out, err = run(capsys, "--date", "2027-01-20", "--ics", name)

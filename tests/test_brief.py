@@ -295,7 +295,6 @@ def test_result_id_with_spaces_matches_its_game(tmp_path, monkeypatch, capsys):
     assert cards(brief(tmp_path)) == [("Celtics @ Knicks", "sans suspense")]
 
 
-
 @pytest.mark.parametrize(
     "raw",
     [b'[{"id": "g1", "points_domicile": 187, ', b"[\xff]", b'[{"id": "g1", "points_domicile": 187, \xff}]'],

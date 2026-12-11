@@ -242,7 +242,7 @@ def test_hostile_away_team_with_quotes_and_style_end_is_escaped(tmp_path, monkey
     assert html.count("</style>") == 1 and "<img" not in html
 
 
-@pytest.mark.parametrize("name", ["a\x00b.html", "\udcff.html", "a\nb.html", "a\x1bb.html"])
+@pytest.mark.parametrize("name", ["a\x00b.html", "\udcff.html", "a\nb.html", "a\x1bb.html", "a\u202eb.html"])
 def test_unprintable_out_name_is_refused_without_echo(name, tmp_path, monkeypatch, capsys):
     project(tmp_path, monkeypatch)
     code, out, err, browser = run_page(capsys, "--date", "2027-01-20", "--out", name)
