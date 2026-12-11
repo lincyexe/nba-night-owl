@@ -26,7 +26,8 @@ Les matchs NBA se jouent la nuit en heure française. NBA Night Owl dit à un fa
 - Match "serré" : écart final de 7 points ou moins, OU prolongation (quel que soit l'écart). Tous les autres matchs sont "sans suspense".
 - Match de la nuit sans entrée dans `resultats.json` : affiché dans le brief avec la mention "match reporté", sans classement.
 - Ordre d'affichage : par heure de début. Dans le brief : les serrés d'abord, puis les sans suspense, puis les reportés ; par heure de début dans chaque groupe.
-- "Où regarder" vient uniquement du champ `diffusion` du calendrier, rempli à la main. Champ vide ou absent : afficher "diffuseur inconnu", ne jamais deviner.
+- "Où regarder" vient uniquement du champ `diffusion` du calendrier. Avec `maj`, il est rempli depuis `data/diffusion.json` (fichier FR rempli à la main ; le match prime sur l'équipe à domicile, puis l'équipe à l'extérieur). Les diffuseurs américains d'ESPN sont ignorés. Champ vide ou absent : afficher "diffuseur inconnu", ne jamais deviner.
+- Source des matchs : API publique non officielle d'ESPN (`site.api.espn.com`, sans clé, usage personnel ; elle peut changer sans préavis). Le site officiel `cdn.nba.com` refuse les programmes (403) : on ne contourne pas cette protection. `maj` télécharge les dates US de D-1 à D+N-1 (N = `--jours`, 7 par défaut, max 31) et remplace `data/calendrier.json` et `data/resultats.json`, tout ou rien. Il n'affiche jamais de score, même dans une erreur. Résultat écrit seulement pour un match terminé ; prolongation = période > 4.
 
 ## Formats de données
 
@@ -55,6 +56,14 @@ Les matchs NBA se jouent la nuit en heure française. NBA Night Owl dit à un fa
 }
 ```
 
+`data/diffusion.json` (personnel, dans `.gitignore` ; `data/diffusion.example.json` est commité) :
+
+```json
+{"equipes": {"Knicks": "<chaîne FR>"}, "matchs": {"espn-401909456": "<chaîne FR>"}}
+```
+
+`data/calendrier.json` et `data/resultats.json` sont produits par `maj` et ne sont pas commités ; un exemple fictif est dans `data/exemple/calendrier.json`.
+
 Un résultat dont l'`id` n'existe pas dans le calendrier est une erreur. Un `id` présent deux fois dans le calendrier est une erreur. `id`, `domicile` et `exterieur` sont des textes non vides ; `diffusion` est un texte, `null` ou absent. Une heure `debut` qui n'existe pas à New York (saut du changement d'heure) est une erreur.
 
 ## Commandes
@@ -62,6 +71,7 @@ Un résultat dont l'`id` n'existe pas dans le calendrier est une erreur. Un `id`
 - `python3 -m night_owl ce-soir [--date AAAA-MM-JJ] [--ics fichier.ics]`
 - `python3 -m night_owl reveil <jour> <HH:MM>` (jour : `lundi` ... `dimanche`)
 - `python3 -m night_owl sommeil <heures>`
+- `python3 -m night_owl maj [--date AAAA-MM-JJ] [--jours N]`
 - `python3 -m night_owl brief [--date AAAA-MM-JJ] [--out brief.html]` (défaut : `brief.html`)
 
 ## Non-objectifs
@@ -70,9 +80,10 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 
 - Pas de score, de vainqueur ni d'écart chiffré dans `brief.html`, ni dans son code source.
 - Pas de JavaScript dans `brief.html`.
-- Pas d'API en direct ni de téléchargement des matchs : les données sont des fichiers JSON locaux.
+- Pas de connexion pendant `ce-soir`, `brief` ou les réglages : seul `maj` télécharge, à la demande ; les autres commandes lisent les fichiers JSON locaux. Pas de mise à jour automatique en tâche de fond.
+- Pas de diffuseur deviné ni de diffuseur américain affiché.
 - Pas de serveur web ni d'hébergement (pas de GitHub Pages).
-- Pas de comptes utilisateurs ni de connexion.
+- Pas de comptes utilisateurs ni d'identification.
 - Pas d'installation en commande `night-owl` (pas de `pyproject.toml`) : on lance avec `python3 -m night_owl`.
 - On ne demande pas le planning de l'utilisateur, seulement ses heures de réveil.
 - Pas de badge "joueur français", pas de réveil "money time", pas de quota de nuits blanches.
@@ -105,7 +116,7 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 
 - Après toute modification de code, avant la PR : lancer l'agent `relecteur` (`.claude/agents/relecteur.md`) et traiter ses remarques.
 - Pour démarrer une étape de la roadmap, utiliser le skill `nouvelle-etape` (`.claude/skills/nouvelle-etape/SKILL.md`).
-- Pour les étapes qui produisent du HTML ou un fichier (3 et 4) : deuxième relecture sécurité par Gemini (Antigravity), en lecture seule.
+- Pour les étapes qui lisent le réseau ou produisent du HTML ou un fichier (2b, 3 et 4) : deuxième relecture sécurité par Gemini (Antigravity), en lecture seule.
 - Hook en place : `.claude/hooks/garde-git.py` (PreToolUse sur Bash) bloque les push vers `main`, les push forcés, les commits sur `main`, toute commande qui touche un fichier `.env`, et sert de porte de revue : `gh pr merge` n'est autorisé que si l'agent `relecteur` a tourné dans la session (lu dans la transcription). Testé par `tests/test_garde_git.py`. Limite connue : le hook ne voit que Bash, pas les outils Edit et Write. La lecture de `.env` par l'outil Read est refusée dans `.claude/settings.json`.
 - Une consigne donnée deux fois dans la conversation est écrite ici, avec sa date.
 
@@ -125,13 +136,18 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 
 ### Étape 1 : matchs en heure de Paris
 - Objectif : lire le calendrier et afficher les matchs de la nuit en heure de Paris, avec le diffuseur.
-- Livrables : `night_owl/schedule.py`, `night_owl/__main__.py`, commande `ce-soir`, `data/calendrier.json` d'exemple, tests.
-- Fait quand : `python3 -m pytest` passe, dont : un match à 19:30 à New York le 17/03/2027 s'affiche à 00:30 à Paris le 18/03 (décalage de 5 h : US à l'heure d'été depuis le 14/03, Europe seulement le 28/03) ; un match à 19:30 le 20/01/2027 s'affiche à 01:30 le 21/01 (décalage de 6 h) et fait partie de la nuit du 20/01 ; un match sans `diffusion` affiche "diffuseur inconnu". `python3 -m night_owl ce-soir --date 2027-01-20` affiche la liste.
+- Livrables : `night_owl/schedule.py`, `night_owl/__main__.py`, commande `ce-soir`, `data/exemple/calendrier.json` (à copier dans `data/` ou remplacé par `maj`), tests.
+- Fait quand : `python3 -m pytest` passe, dont : un match à 19:30 à New York le 17/03/2027 s'affiche à 00:30 à Paris le 18/03 (décalage de 5 h : US à l'heure d'été depuis le 14/03, Europe seulement le 28/03) ; un match à 19:30 le 20/01/2027 s'affiche à 01:30 le 21/01 (décalage de 6 h) et fait partie de la nuit du 20/01 ; un match sans `diffusion` affiche "diffuseur inconnu". `python3 -m night_owl ce-soir --date 2027-01-20` affiche la liste (après copie de `data/exemple/calendrier.json` dans `data/`).
 
 ### Étape 2 : règle de sommeil et réglages
 - Objectif : donner le verdict "en direct" ou "replay" à chaque match selon les heures de réveil.
 - Livrables : `night_owl/sleep.py`, commandes `reveil` et `sommeil`, `reglages.example.json`, tests.
 - Fait quand : `python3 -m pytest` passe, dont : match lundi 21:00 Paris (fin 23:30), réveil mardi 07:30, 7 h -> "en direct" ; match mardi 01:30 (fin 04:00), réveil mardi 08:00 -> "replay" ; fin à exactement 7 h 00 du réveil -> "en direct" ; sans `reglages.json`, les réglages par défaut sont utilisés avec un message. `python3 -m night_owl reveil lundi 07:30` modifie `reglages.json` et `reveil lundii 07:30` échoue avec un message et le code 1.
+
+### Étape 2b : vraies données NBA (ESPN)
+- Objectif : remplacer le calendrier écrit à la main par les vrais matchs, sans jamais afficher un score.
+- Livrables : `night_owl/nba.py`, commande `maj`, `data/diffusion.example.json`, `data/exemple/calendrier.json`, tests sans réseau (`tests/test_nba.py`).
+- Fait quand : `python3 -m pytest` passe sans réseau, dont : 2026-12-11T00:00Z donne `debut` "2026-12-10T19:00" ; période 5 = prolongation ; aucun score (187, 143) dans la sortie de `maj` ; réseau coupé, HTTP 503, JSON invalide, échec au 3e jour ou échec d'écriture du 2e fichier -> code 1 et anciens fichiers inchangés. En vrai : `python3 -m night_owl maj` affiche le résumé sans score et `ce-soir` affiche les matchs réels de la nuit en heure de Paris.
 
 ### Étape 3 : export .ics
 - Objectif : exporter les matchs "en direct" dans un agenda.
@@ -157,4 +173,7 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - 11/12 : id en double, types invalides et heure inexistante à New York sont des erreurs du calendrier (origine : relecteur de l'étape 1 ; id en double décidé par Claude en l'absence du chef, à confirmer).
 - 11/12 : sommeil minimum accepté entre 0 (exclu) et 24 h (inclus), décimales permises ; un réveil réglé dans le saut d'heure d'été de Paris passe au jour suivant ; verdict affiché en fin de ligne (" - en direct" / " - replay") (origine : questions de Gemini sur la PR #4, options conservatrices validées par Claude, à confirmer par le chef).
 - 11/12 : formats stricts partout : `re.fullmatch` avec des chiffres ASCII `[0-9]` (origine : le relecteur a vu passer "07:30\n" et des chiffres arabes-indiens dans la PR #4 de Gemini ; même défaut corrigé dans le code de l'étape 1).
+- 11/12 : on se branche aux vraies données NBA via l'API publique d'ESPN (non officielle, usage perso) ; diffuseurs FR dans un fichier rempli à la main ; étape placée juste après l'étape 2 ; le non-objectif "pas de téléchargement" est remplacé par "seul `maj` télécharge, à la demande" (origine : le chef, "branche-toi à la NBA" ; cdn.nba.com refuse les programmes).
+- 11/12 : `--jours N` = N jours à partir de D, plus D-1 pour le brief du matin (N+1 requêtes, 7 par défaut) (origine : deux tests de Claude se contredisaient sur le sens de N).
 - 11/12 : un test qui vérifie un refus doit vérifier le message exact, pas seulement le code de sortie (origine : 14 tests du hook passaient alors que le script n'existait pas, car Python sort aussi en code 2 sur un fichier introuvable).
+- 11/12 : `maj` traite ESPN comme une entrée non fiable : réponse plafonnée à 5 Mo, redirections limitées à `https://site.api.espn.com`, id ESPN en chiffres ASCII seulement, 2e occurrence de l'heure répétée à New York refusée, aucun résultat pour un match annulé, reporté ou forfait même marqué terminé, calendrier vérifié par `load_games` avant d'être écrit, et restauration du 1er fichier si le 2e ne s'écrit pas (origine : relectures croisées du `relecteur` Claude et de Gemini sur l'étape 2b, qui ont trouvé les mêmes 4 bloquants).

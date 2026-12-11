@@ -1,5 +1,19 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# VibeCoding
+# NBA Night Owl
 
-Created in [T3 Code](https://t3.codes).
+Pour un fan de NBA en France : quels matchs de la nuit regarder en direct sans sacrifier son sommeil, et lesquels voir en replay le lendemain, sans jamais se faire spoiler un score. Tout tourne sur ton ordinateur, en ligne de commande (Python 3.14, bibliothèque standard).
+
+```sh
+python3 -m night_owl maj                 # télécharge les matchs (D-1 à D+6), aucun score affiché
+python3 -m night_owl reveil lundi 07:30  # ton heure de réveil, jour par jour
+python3 -m night_owl sommeil 7           # sommeil minimum en heures
+python3 -m night_owl ce-soir             # matchs de la nuit en heure de Paris : en direct ou replay
+python3 -m pytest                        # tests (sans réseau)
+```
+
+Où regarder : remplis `data/diffusion.json` (modèle : `data/diffusion.example.json`), sinon "diffuseur inconnu".
+
+Données : API publique non officielle d'ESPN (`site.api.espn.com`), sans clé, pour un usage personnel ; elle peut changer sans préavis. Sans réseau, copie `data/exemple/calendrier.json` dans `data/`.
+
+Projet réalisé pendant le workshop vibecoding Epitech ; cadrage et règles dans [CLAUDE.md](CLAUDE.md).

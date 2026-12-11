@@ -49,7 +49,10 @@ def load_games(path):
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        raise ScheduleError(f"{path} : fichier introuvable.") from None
+        raise ScheduleError(
+            f"{path} : fichier introuvable. Lancer \"python3 -m night_owl maj\" pour télécharger "
+            "les matchs, ou copier data/exemple/calendrier.json."
+        ) from None
     except json.JSONDecodeError as error:
         raise ScheduleError(f"{path} : JSON invalide (ligne {error.lineno}).") from None
     except RecursionError:

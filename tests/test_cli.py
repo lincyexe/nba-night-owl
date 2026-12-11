@@ -242,3 +242,12 @@ def test_date_with_non_latin_digits_is_rejected(tmp_path):
     result = run_cli(["ce-soir", "--date", "٢٠٢٧-01-20"], make_project(tmp_path))
     assert result.returncode == 1
     assert "date invalide" in result.stderr
+
+
+def test_missing_calendar_suggests_maj(tmp_path):
+    result = run_cli(["ce-soir", "--date", "2027-01-20"], make_project(tmp_path, calendar=None))
+    assert result.returncode == 1
+    assert result.stderr == (
+        'Erreur : data/calendrier.json : fichier introuvable. Lancer "python3 -m night_owl maj" '
+        "pour télécharger les matchs, ou copier data/exemple/calendrier.json.\n"
+    )
