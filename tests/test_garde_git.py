@@ -138,6 +138,89 @@ def test_commit_on_feature_branch_is_allowed(tmp_path):
     assert run_hook('git commit -m "feat: x"', cwd=repo).returncode == 0
 
 
+def write_transcript(tmp_path, entries):
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
+    return str(path)
+
+
+def tool_use(name, tool_input):
+    return {
+        "type": "assistant",
+        "message": {"content": [{"type": "tool_use", "name": name, "input": tool_input}]},
+    }
+
+
+def run_merge(command, transcript_path):
+    payload = json.dumps(
+        {"tool_input": {"command": command}, "transcript_path": transcript_path}
+    )
+    return subprocess.run(
+        [sys.executable, str(HOOK)], input=payload, capture_output=True, text=True
+    )
+
+
+@pytest.mark.parametrize("command", ["gh pr merge 2 --merge", "gh -R x/y pr merge 1"])
+def test_merge_allowed_after_relecteur_ran(command, tmp_path):
+    transcript = write_transcript(
+        tmp_path, [tool_use("Agent", {"subagent_type": "relecteur", "prompt": "relis"})]
+    )
+    assert run_merge(command, transcript).returncode == 0
+
+
+def test_merge_blocked_when_relecteur_did_not_run(tmp_path):
+    transcript = write_transcript(
+        tmp_path, [tool_use("Agent", {"subagent_type": "general-purpose", "prompt": "x"})]
+    )
+    result = run_merge("gh pr merge 2 --merge", transcript)
+    assert_blocked(result)
+    assert "relecteur" in result.stderr
+
+
+def test_merge_blocked_when_relecteur_only_mentioned_in_text(tmp_path):
+    # Text or a Bash command quoting the agent name does not count as a review.
+    transcript = write_transcript(
+        tmp_path,
+        [
+            {"type": "user", "message": {"content": 'subagent_type "relecteur"'}},
+            tool_use("Bash", {"command": 'echo \'{"subagent_type": "relecteur"}\''}),
+        ],
+    )
+    assert_blocked(run_merge("gh pr merge 2 --merge", transcript))
+
+
+def test_merge_blocked_when_relecteur_call_failed(tmp_path):
+    # Seen live on 11/12: "Agent type 'relecteur' not found" before a session reload.
+    call = tool_use("Agent", {"subagent_type": "relecteur", "prompt": "relis"})
+    call["message"]["content"][0]["id"] = "toolu_1"
+    error = {
+        "type": "user",
+        "message": {
+            "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True,
+                 "content": "Agent type 'relecteur' not found."}
+            ]
+        },
+    }
+    transcript = write_transcript(tmp_path, [call, error])
+    assert_blocked(run_merge("gh pr merge 2 --merge", transcript))
+
+
+def test_merge_allowed_when_one_relecteur_call_succeeded(tmp_path):
+    failed = tool_use("Agent", {"subagent_type": "relecteur", "prompt": "relis"})
+    failed["message"]["content"][0]["id"] = "toolu_1"
+    error = {"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True, "content": "x"}]}}
+    ok = tool_use("Agent", {"subagent_type": "relecteur", "prompt": "relis"})
+    ok["message"]["content"][0]["id"] = "toolu_2"
+    transcript = write_transcript(tmp_path, [failed, error, ok])
+    assert run_merge("gh pr merge 2 --merge", transcript).returncode == 0
+
+
+def test_merge_blocked_when_transcript_missing(tmp_path):
+    assert_blocked(run_merge("gh pr merge 2 --merge", str(tmp_path / "absent.jsonl")))
+
+
 def test_invalid_json_does_not_block():
     result = subprocess.run(
         [sys.executable, str(HOOK)], input="not json", capture_output=True, text=True

@@ -6,7 +6,9 @@ it run.
 
 Blocked: push to main (explicitly, via HEAD, --all or --mirror), forced
 push, commit or merge on main, any command touching a .env file (except
-.env.example/.sample/.template), merging a PR (only the human merges).
+.env.example/.sample/.template). Review gate: merging a PR (`gh pr merge`,
+`gh api .../merge`) is allowed only if the `relecteur` agent has run in the
+session, read from the transcript Claude Code passes as `transcript_path`.
 
 Scope: this hook catches mistakes, not a deliberate bypass. Shell variables
 (`B=main; git push origin $B`), command substitution and globs (`cat .en*`)
@@ -128,7 +130,51 @@ def check_push(args, cwd):
     return None
 
 
-def check_gh(args):
+def relecteur_ran(transcript_path):
+    """True if the transcript holds a relecteur agent call that did not fail."""
+    if not transcript_path:
+        return False
+    calls = []  # ids of relecteur calls (None when the call has no id)
+    failed = set()  # tool_use ids whose result is an error
+    try:
+        with open(transcript_path, encoding="utf-8") as transcript:
+            for line in transcript:
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                _collect(entry, calls, failed)
+    except OSError:
+        return False
+    return any(call_id is None or call_id not in failed for call_id in calls)
+
+
+def _collect(node, calls, failed):
+    if isinstance(node, dict):
+        tool_input = node.get("input")
+        if (
+            node.get("type") == "tool_use"
+            and node.get("name") in ("Agent", "Task")
+            and isinstance(tool_input, dict)
+            and tool_input.get("subagent_type") == "relecteur"
+        ):
+            calls.append(node.get("id"))
+        if node.get("type") == "tool_result" and node.get("is_error"):
+            failed.add(node.get("tool_use_id"))
+        for value in node.values():
+            _collect(value, calls, failed)
+    elif isinstance(node, list):
+        for value in node:
+            _collect(value, calls, failed)
+
+
+def check_merge(transcript_path):
+    if relecteur_ran(transcript_path):
+        return None
+    return "pas de fusion sans relecture : lancer d'abord l'agent relecteur."
+
+
+def check_gh(args, transcript_path):
     positionals = []
     i = 0
     while i < len(args):
@@ -140,9 +186,9 @@ def check_gh(args):
             positionals.append(arg)
         i += 1
     if positionals[:2] == ["pr", "merge"]:
-        return "seul l'humain fusionne une PR, après relecture du diff."
+        return check_merge(transcript_path)
     if positionals[:1] == ["api"] and any(re.search(r"/merge\b", a) for a in positionals):
-        return "seul l'humain fusionne une PR, après relecture du diff."
+        return check_merge(transcript_path)
     return None
 
 
@@ -170,7 +216,7 @@ def touches_env_file(tokens):
     return False
 
 
-def check_segment(tokens):
+def check_segment(tokens, transcript_path=None):
     tokens = strip_prefix(tokens)
     if not tokens:
         return None
@@ -185,9 +231,9 @@ def check_segment(tokens):
     if program in SHELLS and "-c" in args:
         index = args.index("-c")
         if index + 1 < len(args):
-            return check_command(args[index + 1])
+            return check_command(args[index + 1], transcript_path)
     if program == "eval":
-        return check_command(" ".join(args))
+        return check_command(" ".join(args), transcript_path)
     if program == "git":
         sub, sub_args, cwd = git_subcommand(args)
         if sub == "push":
@@ -195,13 +241,13 @@ def check_segment(tokens):
         if sub in ("commit", "merge") and current_branch(cwd) == "main":
             return f"pas de {sub} sur main, travailler sur une branche."
     if program == "gh":
-        return check_gh(args)
+        return check_gh(args, transcript_path)
     return None
 
 
-def check_command(command):
+def check_command(command, transcript_path=None):
     for segment in segments(tokenize(command)):
-        reason = check_segment(segment)
+        reason = check_segment(segment, transcript_path)
         if reason:
             return reason
     return None
@@ -215,7 +261,7 @@ def main():
         print("garde-git : entrée illisible, commande non vérifiée.", file=sys.stderr)
         return 0
 
-    reason = check_command(command)
+    reason = check_command(command, payload.get("transcript_path"))
     if reason:
         print(PREFIX + reason, file=sys.stderr)
         return 2

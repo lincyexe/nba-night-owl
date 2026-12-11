@@ -12,4 +12,4 @@ description: Démarre une étape de la roadmap de CLAUDE.md (NBA Night Owl) : br
 5. Lance l'agent `relecteur`. Traite ses remarques BLOQUANT et À CORRIGER ; explique celles que tu écartes. Pour les étapes qui produisent du HTML ou un fichier (étapes 3 et 4), demande aussi une relecture sécurité à Gemini (Antigravity, via `delegate_task`, en lecture seule).
 6. Vérifie toi-même le "Fait quand" en lançant les commandes indiquées.
 7. Commit au format Conventional Commits, push de la branche, puis PR. Dans la description : ce qui a changé, la preuve du "Fait quand" (commandes et sorties), les remarques du relecteur traitées ou écartées, ce qui n'a pas été testé.
-8. Ne fusionne pas : le chef relit et fusionne.
+8. Fusionne la PR (`gh pr merge <n> --merge`) seulement si le relecteur a tourné et que ses remarques sont traitées : le hook garde-git le vérifie. Puis `git switch main && git pull --ff-only` et résume au chef ce qui a été fusionné.
