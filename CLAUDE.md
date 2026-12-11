@@ -55,7 +55,7 @@ Les matchs NBA se jouent la nuit en heure française. NBA Night Owl dit à un fa
 }
 ```
 
-Un résultat dont l'`id` n'existe pas dans le calendrier est une erreur.
+Un résultat dont l'`id` n'existe pas dans le calendrier est une erreur. Un `id` présent deux fois dans le calendrier est une erreur. `id`, `domicile` et `exterieur` sont des textes non vides ; `diffusion` est un texte, `null` ou absent. Une heure `debut` qui n'existe pas à New York (saut du changement d'heure) est une erreur.
 
 ## Commandes
 
@@ -154,4 +154,5 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - 11/12 : pas de jour "off" : chaque jour a une heure de réveil (origine : le chef).
 - 11/12 : la PR #1 a été fusionnée par Claude sur ordre explicite du chef, écart à la règle "seul l'humain fusionne" ; à partir de l'étape 0, le hook bloque `gh pr merge` pour que la règle soit imposée et non seulement écrite (origine : le chef a laissé Claude trancher le point de décision du plan).
 - 11/12 : Claude fusionne lui-même les PR, par délégation du chef ; le blocage de `gh pr merge` devient une porte de revue (fusion autorisée seulement après l'agent `relecteur`) pour garder une règle imposée et non seulement écrite (origine : le chef, "modifie le hook pour ce projet et fais toi les choses").
+- 11/12 : id en double, types invalides et heure inexistante à New York sont des erreurs du calendrier (origine : relecteur de l'étape 1 ; id en double décidé par Claude en l'absence du chef, à confirmer).
 - 11/12 : un test qui vérifie un refus doit vérifier le message exact, pas seulement le code de sortie (origine : 14 tests du hook passaient alors que le script n'existait pas, car Python sort aussi en code 2 sur un fichier introuvable).
