@@ -4,26 +4,40 @@ Claude Code sends the tool call as JSON on stdin. Exit code 2 blocks the
 command and the stderr message is sent back to the agent; exit code 0 lets
 it run.
 
-Blocked: push to main, forced push, commit on main, reading a .env file,
-merging a PR (only the human merges).
+Blocked: push to main (explicitly, via HEAD, --all or --mirror), forced
+push, commit or merge on main, any command touching a .env file (except
+.env.example/.sample/.template), merging a PR (only the human merges).
+
+Scope: this hook catches mistakes, not a deliberate bypass. Shell variables
+(`B=main; git push origin $B`), command substitution and globs (`cat .en*`)
+are not resolved. Unreadable input is let through with a warning (fail open).
 """
 
 import json
+import os
 import re
 import shlex
 import subprocess
 import sys
 
 PREFIX = "Bloqué par le hook garde-git : "
-OPERATORS = {"&&", "||", ";", "|", "&", ";;", "|&"}
-ENV_FILE = re.compile(r"^\.env(\..+)?$")
+OPERATORS = {"&&", "||", ";", "|", "&", ";;", "|&", "(", ")"}
+LEADING_WORDS = {"{", "}", "!", "if", "then", "else", "elif", "do", "while", "until", "time"}
+WRAPPERS = {"sudo", "env", "command", "exec", "nohup", "nice", "xargs"}
+SHELLS = {"bash", "sh", "zsh", "dash"}
+ENV_FILE = re.compile(r"(?<![\w.-])\.env(?:\.([\w-]+))?(?![\w-])")
+ENV_ALLOWED_SUFFIXES = {"example", "sample", "template"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 PROTECTED = {"main", "refs/heads/main"}
+GH_OPTIONS_WITH_VALUE = {"-R", "--repo"}
 
 
 def tokenize(command):
-    """Split a shell command into tokens, keeping quoted strings whole."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    """Split a shell command into tokens, keeping quoted strings whole.
+
+    Newlines separate commands like ";" does.
+    """
+    lexer = shlex.shlex(command.replace("\n", " ; "), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     try:
         return list(lexer)
@@ -55,6 +69,21 @@ def current_branch(cwd=None):
     return result.stdout.strip() if result.returncode == 0 else None
 
 
+def strip_prefix(tokens):
+    """Drop shell keywords, assignments and wrappers before the real program."""
+    while tokens:
+        head = tokens[0]
+        if head in LEADING_WORDS or ASSIGNMENT.match(head):
+            tokens = tokens[1:]
+        elif os.path.basename(head) in WRAPPERS:
+            tokens = tokens[1:]
+            while tokens and tokens[0].startswith("-"):
+                tokens = tokens[1:]
+        else:
+            break
+    return tokens
+
+
 def git_subcommand(args):
     """Return (subcommand, its arguments, -C directory) for a git call."""
     cwd = None
@@ -82,12 +111,16 @@ def is_force_flag(arg):
 def check_push(args, cwd):
     if any(is_force_flag(a) for a in args):
         return "pas de push forcé."
+    if "--all" in args or "--mirror" in args:
+        return "pas de push --all ou --mirror, il pousserait main."
     positionals = [a for a in args if not a.startswith("-")]
     refspecs = positionals[1:]
     for refspec in refspecs:
         if refspec.startswith("+"):
             return "pas de push forcé."
         destination = refspec.split(":")[-1]
+        if destination in ("HEAD", "@"):
+            destination = current_branch(cwd)
         if destination in PROTECTED:
             return "pas de push vers main, passer par une branche et une PR."
     if not refspecs and current_branch(cwd) == "main":
@@ -95,26 +128,82 @@ def check_push(args, cwd):
     return None
 
 
+def check_gh(args):
+    positionals = []
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg in GH_OPTIONS_WITH_VALUE:
+            i += 2
+            continue
+        if not arg.startswith("-"):
+            positionals.append(arg)
+        i += 1
+    if positionals[:2] == ["pr", "merge"]:
+        return "seul l'humain fusionne une PR, après relecture du diff."
+    if positionals[:1] == ["api"] and any(re.search(r"/merge\b", a) for a in positionals):
+        return "seul l'humain fusionne une PR, après relecture du diff."
+    return None
+
+
+def without_commit_messages(tokens):
+    """Drop `git commit` message values: text about a file is not access to it."""
+    kept = []
+    skip_next = False
+    for token in tokens:
+        if skip_next:
+            skip_next = False
+        elif token in ("-m", "--message"):
+            skip_next = True
+        elif token.startswith("--message=") or (token.startswith("-m") and len(token) > 2):
+            continue
+        else:
+            kept.append(token)
+    return kept
+
+
+def touches_env_file(tokens):
+    for token in tokens:
+        for match in ENV_FILE.finditer(token):
+            if match.group(1) not in ENV_ALLOWED_SUFFIXES:
+                return True
+    return False
+
+
 def check_segment(tokens):
-    while tokens and ASSIGNMENT.match(tokens[0]):
-        tokens = tokens[1:]
+    tokens = strip_prefix(tokens)
     if not tokens:
         return None
 
-    for token in tokens:
-        name = token.rsplit("/", 1)[-1]
-        if ENV_FILE.match(name):
-            return "pas de lecture ni de manipulation de fichier .env."
+    program, args = os.path.basename(tokens[0]), tokens[1:]
+    checked = tokens
+    if program == "git" and git_subcommand(args)[0] == "commit":
+        checked = without_commit_messages(tokens)
+    if touches_env_file(checked):
+        return "pas de lecture ni de manipulation de fichier .env."
 
-    program, args = tokens[0], tokens[1:]
+    if program in SHELLS and "-c" in args:
+        index = args.index("-c")
+        if index + 1 < len(args):
+            return check_command(args[index + 1])
+    if program == "eval":
+        return check_command(" ".join(args))
     if program == "git":
         sub, sub_args, cwd = git_subcommand(args)
         if sub == "push":
             return check_push(sub_args, cwd)
-        if sub == "commit" and current_branch(cwd) == "main":
-            return "pas de commit sur main, créer une branche d'abord."
-    if program == "gh" and args[:2] == ["pr", "merge"]:
-        return "seul l'humain fusionne une PR, après relecture du diff."
+        if sub in ("commit", "merge") and current_branch(cwd) == "main":
+            return f"pas de {sub} sur main, travailler sur une branche."
+    if program == "gh":
+        return check_gh(args)
+    return None
+
+
+def check_command(command):
+    for segment in segments(tokenize(command)):
+        reason = check_segment(segment)
+        if reason:
+            return reason
     return None
 
 
@@ -126,11 +215,10 @@ def main():
         print("garde-git : entrée illisible, commande non vérifiée.", file=sys.stderr)
         return 0
 
-    for segment in segments(tokenize(command)):
-        reason = check_segment(segment)
-        if reason:
-            print(PREFIX + reason, file=sys.stderr)
-            return 2
+    reason = check_command(command)
+    if reason:
+        print(PREFIX + reason, file=sys.stderr)
+        return 2
     return 0
 
 
