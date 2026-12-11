@@ -10,9 +10,9 @@ Comptés dans la transcription de la session et dans git, puis vérifiés.
 |---|---|---|
 | Prompts du chef | environ 25 | transcription |
 | Appels d'outils de l'agent | environ 380 (190 Bash, 72 Edit, 33 Write, 26 sous-agents) | transcription |
-| Durée | environ 2 h (session de 14:20 à 16:25, premier commit 14:42) | transcription et `git log` |
-| Commits (hors fusions) | 30, dont ceux de cette rétro | `git rev-list --no-merges --count main` |
-| PR | 10, toutes fusionnées après relecture (la #9 est cette rétro) | `gh pr list --state all` |
+| Durée | environ 2 h 30 (dépôt créé à 14:00, premier `CLAUDE.md` à 14:42, fin vers 16:30) | transcription et `git log` |
+| Commits (hors fusions) | 31 une fois cette rétro fusionnée (28 avant elle) | `git rev-list --no-merges --count main` |
+| PR | 10, toutes relues avant fusion ; la #9 (cette rétro) est fusionnée en dernier | `gh pr list --state all` |
 | Tests | 395, tous verts, sans réseau | `python3 -m pytest` |
 | Plans présentés / refusés | 6 / 1 | transcription (`ExitPlanMode`) |
 | Blocages du hook | 7 : 4 à raison, 3 à tort ou pendant la mise au point | transcription |
@@ -37,7 +37,7 @@ Les remarques fausses du relecteur :
 | Outils | Le hook a-t-il bloqué quelque chose ? À raison ou à tort ? | À raison : un `git push origin main` (test en direct), des fusions tentées avant la relecture, et à la toute fin un `git push --force-with-lease` de l'agent lui-même après un rebase de la branche de rétro (la règle interdit tout push forcé : l'agent a refait la branche par une fusion). À tort : un message de commit contenant ".env" et un heredoc contenant ce texte (faux positifs, corrigés ou contournés) ; la commande de fusion qui se bloquait elle-même, parce que Claude Code écrit l'appel dans la transcription avant de lancer le hook (bug corrigé). | Messages "Bloqué par le hook garde-git" dans la transcription ; `tests/test_garde_git.py`. |
 | Outils | Le skill a-t-il été utilisé sans que vous le demandiez ? | Oui. L'agent a lancé `nouvelle-etape` à l'étape 1 sans qu'on le demande, puis a suivi ses 8 étapes à chaque étape sans relancer l'outil Skill. | Transcription : appel `Skill nouvelle-etape` ; branche, tests rouges, relecteur et PR avec preuve à chaque étape. |
 | Garde-fous | Avez-vous été tentés de tout accepter sans lire, ou de coller un secret ? | Pas de secret collé. Mais oui, la tentation de tout accepter : 5 plans sur 6 acceptés sans correction ("fais", "fais toi je te fais confiance", "arrête de te stopper enchaîne"). **La session a tourné en mode `bypassPermissions`, interdit par le sujet** ; le chef l'a accepté ("Pas grave pour le mode all access"). Le hook et la porte de revue ont servi de seul filet. **[à confirmer par le chef]** | Transcription : `permissionMode: bypassPermissions` ; messages du chef cités. |
-| Budget | Combien de prompts, de temps, de limites atteintes ? | Environ 25 prompts et 2 h. Aucune limite atteinte. Au point du milieu, il restait 69 % de la session de 5 h et 75 % de la semaine. Gemini a très peu servi en quota. Un blocage côté Gemini au début : "Verify your Google account", réglé par le chef. | Skill `quota` lancé pendant la session. |
+| Budget | Combien de prompts, de temps, de limites atteintes ? | Environ 25 prompts et 2 h 30. Aucune limite atteinte. Au point du milieu, il restait 69 % de la session de 5 h et 75 % de la semaine. Gemini a très peu servi en quota. Un blocage côté Gemini au début : "Verify your Google account", réglé par le chef. | Skill `quota` lancé pendant la session. |
 | Recul | Qu'écririez-vous en premier dans le `CLAUDE.md` si vous recommenciez demain ? | 1. "Mode par défaut, jamais bypass", et le vérifier au début. 2. "Toute donnée externe est hostile" dès le cadrage : on l'a appris à l'étape 2b. 3. "Un test de refus vérifie le message exact". 4. Une taille maximale de PR (environ 400 lignes) pour qu'un humain puisse la lire. | Les règles 2 et 3 ont été ajoutées en route, voir "Décisions prises en route". |
 
 ## Ce qui a marché

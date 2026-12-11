@@ -26,7 +26,7 @@ Le but n'est pas de vendre l'app : c'est de montrer comment on a gardé la main 
 - **`.claude/`** : l'agent `relecteur`, le skill `nouvelle-etape` et le hook `garde-git.py`.
 - **Le hook bloque aussi l'agent** : à la fin, il a refusé un `git push --force-with-lease` de Claude lui-même après un rebase.
 - **La porte de revue** : le hook refuse `gh pr merge` tant que le relecteur n'a pas tourné après le dernier commit. Testé par `tests/test_garde_git.py`.
-- **Les PR #1 à #10** : chacune porte dans sa description la preuve du "Fait quand" et le compte rendu des relectures.
+- **Les PR #2 à #8** : chacune porte dans sa description la preuve du "Fait quand" et le compte rendu des relectures (#10 : finitions, #9 : cette rétro).
 - **Deux relecteurs indépendants** : sur la PR #5, Claude et Gemini trouvent les 4 mêmes bloquants. Sur la PR #7, Gemini trouve un traceback présent depuis l'étape 1.
 - **Le plan refusé** : "Je refuse ce plan : ajoute un rappel 15 minutes avant chaque match en direct." Il est devenu `TRIGGER:-PT15M` et un test.
 
