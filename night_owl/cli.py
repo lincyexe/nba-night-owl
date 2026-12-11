@@ -10,6 +10,7 @@ import webbrowser
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from night_owl.ics import live_games, render_calendar
 from night_owl.labels import long_date, short_start
 from night_owl.nba import NbaError, update
 from night_owl.page import PageError, render_page, write_page
@@ -61,6 +62,7 @@ def build_parser():
     commands = parser.add_subparsers(dest="command", metavar="<commande>")
     tonight = commands.add_parser("ce-soir", help="les matchs de la nuit en heure de Paris")
     tonight.add_argument("--date", help="nuit du AAAA-MM-JJ (défaut : aujourd'hui à Paris)")
+    tonight.add_argument("--ics", help="exporter les matchs en direct dans ce fichier agenda (.ics)")
     wake = commands.add_parser("reveil", help="régler l'heure de réveil d'un jour de la semaine")
     wake.add_argument("jour", help="jour de la semaine (lundi ... dimanche)")
     wake.add_argument("heure", help="heure de réveil au format HH:MM")
@@ -108,13 +110,28 @@ def format_night(games, day, settings=None):
     return "\n".join(lines)
 
 
+def parse_ics_path(text):
+    """Only a real `.ics` file name: never overwrite the calendar or the settings."""
+    if not text.endswith(".ics") or Path(text).name == ".ics" or "\x00" in text:
+        raise UsageError(f"fichier agenda invalide \"{text}\", il doit finir par .ics.")
+    return Path(text)
+
+
 def run_tonight(args, now):
+    ics_path = parse_ics_path(args.ics) if args.ics is not None else None
     day = parse_day(args.date) if args.date is not None else now.astimezone(PARIS).date()
     games = load_games(CALENDAR_PATH)
     settings, used_defaults = load_settings(SETTINGS_PATH)
     if used_defaults:
         print("réglages par défaut utilisés", file=sys.stderr)
-    print(format_night(games_of_night(games, day), day, settings))
+    night = games_of_night(games, day)
+    if ics_path is not None:
+        live = live_games(night, settings)
+        write_page(ics_path, render_calendar(live, now))  # written before any output
+    print(format_night(night, day, settings))
+    if ics_path is not None:
+        plural = "s" if len(live) > 1 else ""
+        print(f"Agenda écrit : {args.ics} ({len(live)} match{plural} en direct).")
     return 0
 
 

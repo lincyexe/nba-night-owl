@@ -144,12 +144,12 @@ def render_page(nights, settings, used_defaults, updated_at):
 
 
 def write_page(path, content):
-    """Write the page atomically; raise PageError with a clear message on failure."""
+    """Write a generated file (page or .ics) atomically; raise PageError on failure."""
     path = Path(path)
     tmp = None
     try:
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:  # keep CRLF as is
             handle.write(content)
         os.chmod(tmp, 0o644)
         os.replace(tmp, path)

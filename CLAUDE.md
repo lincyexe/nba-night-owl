@@ -10,7 +10,7 @@ Les matchs NBA se jouent la nuit en heure française. NBA Night Owl dit à un fa
 - `python3 -m night_owl page` écrit une page web locale (`night-owl.html`, statique, ouverte dans le navigateur) avec les prochaines nuits, le diffuseur et le verdict.
 - Chaque match reçoit un verdict "en direct" ou "replay" selon la règle de sommeil (voir Règles métier).
 - L'utilisateur règle une heure de réveil par jour de la semaine et son sommeil minimum, modifiables à tout moment par une commande.
-- Les matchs "en direct" s'exportent dans un fichier `.ics` importable dans un agenda.
+- Les matchs "en direct" s'exportent dans un fichier `.ics` importable dans un agenda, avec un rappel 15 minutes avant le début.
 - `python3 -m night_owl brief` génère un fichier `brief.html` statique qui classe les matchs terminés de la nuit en "serré" ou "sans suspense", sans aucun score.
 
 ## Règles métier
@@ -82,7 +82,7 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 
 - Pas de score, de vainqueur ni d'écart chiffré dans `brief.html`, ni dans son code source.
 - Pas de JavaScript ni de ressource externe dans les pages générées (`brief.html`, `night-owl.html`).
-- La page `night-owl.html` ne lit jamais `resultats.json` : aucun score ne peut y entrer.
+- La page `night-owl.html` et le fichier `.ics` ne lisent jamais `resultats.json` : aucun score ne peut y entrer.
 - Pas de connexion pendant `ce-soir`, `page`, `brief` ou les réglages : seul `maj` télécharge, à la demande ; les autres commandes lisent les fichiers JSON locaux. Pas de mise à jour automatique en tâche de fond.
 - Pas de diffuseur deviné ni de diffuseur américain affiché.
 - Pas de serveur web ni d'hébergement (pas de GitHub Pages).
@@ -160,7 +160,7 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 ### Étape 3 : export .ics
 - Objectif : exporter les matchs "en direct" dans un agenda.
 - Livrables : `night_owl/ics.py`, option `ce-soir --ics fichier.ics`, tests.
-- Fait quand : `python3 -m pytest` passe, dont un test qui vérifie `BEGIN:VCALENDAR`, un `VEVENT` par match "en direct" et aucun pour les "replay", `DTSTART` et `DTEND` (début + 2 h 30) en UTC (suffixe `Z`), `UID` = `<id>@night-owl`, `SUMMARY` = "<exterieur> @ <domicile>". Bonus démo : import dans un agenda.
+- Fait quand : `python3 -m pytest` passe, dont un test qui vérifie `BEGIN:VCALENDAR`, un `VEVENT` par match "en direct" et aucun pour les "replay", `DTSTART` et `DTEND` (début + 2 h 30) en UTC (suffixe `Z`), `UID` = `<id>@night-owl`, `SUMMARY` = "<exterieur> @ <domicile>", et un rappel 15 minutes avant chaque match "en direct" (`VALARM` avec `TRIGGER:-PT15M`). Bonus démo : import dans un agenda.
 
 ### Étape 4 : brief du matin anti-spoiler
 - Objectif : générer `brief.html`, qui classe les matchs terminés sans rien révéler.
@@ -186,3 +186,4 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - 11/12 : un test qui vérifie un refus doit vérifier le message exact, pas seulement le code de sortie (origine : 14 tests du hook passaient alors que le script n'existait pas, car Python sort aussi en code 2 sur un fichier introuvable).
 - 11/12 : `maj` traite ESPN comme une entrée non fiable : réponse plafonnée à 5 Mo, redirections limitées à `https://site.api.espn.com`, id ESPN en chiffres ASCII seulement, 2e occurrence de l'heure répétée à New York refusée, aucun résultat pour un match annulé, reporté ou forfait même marqué terminé, calendrier vérifié par `load_games` avant d'être écrit, et restauration du 1er fichier si le 2e ne s'écrit pas (origine : relectures croisées du `relecteur` Claude et de Gemini sur l'étape 2b, qui ont trouvé les mêmes 4 bloquants).
 - 11/12 : la sortie de `ce-soir` s'affiche aussi sur une page web : page HTML statique générée sur l'ordi et ouverte dans le navigateur (commande `page`), pas de serveur ni d'hébergement, pas de JavaScript (origine : le chef, "fais en sorte que tout cela s'affiche sur une page web" ; plan de l'étape 2c accepté sans correction).
+- 11/12 : plan de l'étape 3 refusé par le chef avec la correction "Je refuse ce plan : ajoute un rappel 15 minutes avant chaque match en direct." ; chaque événement du `.ics` porte une alarme 15 minutes avant le début (origine : le chef, premier plan refusé du projet).
