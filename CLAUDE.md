@@ -103,9 +103,10 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 
 ## Outils : quand les utiliser
 
-- Après toute modification de code, avant la PR : lancer l'agent `relecteur` et traiter ses remarques (installé à l'étape 0).
-- Pour démarrer une étape de la roadmap, utiliser le skill `nouvelle-etape` (installé à l'étape 0).
-- Hook en place (étape 0) : blocage des push vers `main`, des push forcés et de la lecture de `.env`.
+- Après toute modification de code, avant la PR : lancer l'agent `relecteur` (`.claude/agents/relecteur.md`) et traiter ses remarques.
+- Pour démarrer une étape de la roadmap, utiliser le skill `nouvelle-etape` (`.claude/skills/nouvelle-etape/SKILL.md`).
+- Pour les étapes qui produisent du HTML ou un fichier (3 et 4) : deuxième relecture sécurité par Gemini (Antigravity), en lecture seule.
+- Hook en place : `.claude/hooks/garde-git.py` (PreToolUse sur Bash) bloque les push vers `main`, les push forcés, les commits sur `main`, toute commande qui touche un fichier `.env` et `gh pr merge` (seul l'humain fusionne). Testé par `tests/test_garde_git.py`. La lecture de `.env` par l'outil Read est refusée dans `.claude/settings.json`.
 - Une consigne donnée deux fois dans la conversation est écrite ici, avec sa date.
 
 ## Garde-fous
@@ -150,3 +151,6 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - 11/12 : Claude commite et pousse ses branches lui-même ; l'humain garde la fusion dans `main` (origine : le chef).
 - 11/12 : "nuit du D" = D 18:00 -> D+1 12:00 heure de Paris ; sommeil minimum 7 h ; réglages par défaut si absents ; match sans résultat = "match reporté" (origine : questions des relecteurs Claude et Gemini sur la v1, tranchées par le chef).
 - 11/12 : ajout de l'étape 0 outils, des formats JSON, de la règle de langue et des commandes (origine : relecture Gemini de la v1, qui a vu que les outils et les formats n'étaient installés ni décrits nulle part).
+- 11/12 : pas de jour "off" : chaque jour a une heure de réveil (origine : le chef).
+- 11/12 : la PR #1 a été fusionnée par Claude sur ordre explicite du chef, écart à la règle "seul l'humain fusionne" ; à partir de l'étape 0, le hook bloque `gh pr merge` pour que la règle soit imposée et non seulement écrite (origine : le chef a laissé Claude trancher le point de décision du plan).
+- 11/12 : un test qui vérifie un refus doit vérifier le message exact, pas seulement le code de sortie (origine : 14 tests du hook passaient alors que le script n'existait pas, car Python sort aussi en code 2 sur un fichier introuvable).

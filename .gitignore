@@ -1,0 +1,15 @@
+# Secrets
+.env
+.env.*
+
+# Personal settings and generated files
+reglages.json
+brief.html
+*.ics
+
+# Python
+__pycache__/
+.pytest_cache/
+
+# Claude Code personal settings
+.claude/settings.local.json
