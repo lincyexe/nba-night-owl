@@ -28,8 +28,8 @@ DEFAULT_MIN_SLEEP_HOURS = 7
 MAX_SLEEP_HOURS = 24
 LIVE_VERDICT = "en direct"
 REPLAY_VERDICT = "replay"
-TIME_PATTERN = re.compile(r"^\d{2}:\d{2}$")
-SLEEP_HOURS_PATTERN = re.compile(r"^[+-]?\d+(?:\.\d+)?$")
+TIME_PATTERN = re.compile(r"[0-9]{2}:[0-9]{2}")  # used with fullmatch: no "\n", ASCII digits only
+SLEEP_HOURS_PATTERN = re.compile(r"[+-]?[0-9]+(?:\.[0-9]+)?")  # used with fullmatch
 
 
 class SleepError(Exception):
@@ -59,7 +59,7 @@ def parse_weekday(text: str) -> str:
 def parse_wake_time(text: str) -> time:
     """Parse a strict HH:MM wake-up time."""
     error = SleepError(f'heure de réveil invalide "{text}", format attendu HH:MM.')
-    if not isinstance(text, str) or not TIME_PATTERN.match(text):
+    if not isinstance(text, str) or not TIME_PATTERN.fullmatch(text):
         raise error
     hour, minute = int(text[:2]), int(text[3:])
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
@@ -72,7 +72,7 @@ def parse_sleep_hours(text: str) -> int | float:
     error = SleepError(
         f'durée de sommeil invalide "{text}", attendu un nombre supérieur à 0 et au plus {MAX_SLEEP_HOURS} (ex. 7 ou 7.5).'
     )
-    if not isinstance(text, str) or not SLEEP_HOURS_PATTERN.match(text):
+    if not isinstance(text, str) or not SLEEP_HOURS_PATTERN.fullmatch(text):
         raise error
     value = float(text)
     if not math.isfinite(value) or not (0 < value <= MAX_SLEEP_HOURS):
@@ -106,8 +106,9 @@ def _parse_min_sleep_value(path: Path, value: object) -> int | float:
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
-        or not math.isfinite(value)
+        # Bounds first: math.isfinite overflows on a huge integer, a comparison does not.
         or not (0 < value <= MAX_SLEEP_HOURS)
+        or not math.isfinite(value)
     ):
         raise SleepError(
             f'{path} : "sommeil_min_heures" invalide ({value}), '

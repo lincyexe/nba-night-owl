@@ -175,3 +175,9 @@ def test_error_message_names_the_file(tmp_path):
     path = write_calendar(tmp_path, [game(debut="nope")])
     with pytest.raises(ScheduleError, match="calendrier.json"):
         load_games(path)
+
+
+@pytest.mark.parametrize("debut", ["2027-01-20T19:30\n", "٢٠٢٧-01-20T19:30"])
+def test_start_rejects_trailing_newline_and_non_latin_digits(debut, tmp_path):
+    with pytest.raises(ScheduleError, match='"debut" doit être au format'):
+        load_games(write_calendar(tmp_path, [game(debut=debut)]))

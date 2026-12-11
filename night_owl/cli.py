@@ -39,7 +39,7 @@ ARGPARSE_MESSAGES = [
     ("expected one argument", "une valeur est attendue"),
     ("(choose from", "(choix possibles :"),
 ]
-DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DATE_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")  # fullmatch, ASCII digits
 
 
 class Parser(argparse.ArgumentParser):
@@ -64,7 +64,7 @@ def build_parser():
 
 def parse_day(text):
     error = UsageError(f"date invalide \"{text}\", format attendu AAAA-MM-JJ.")
-    if not DATE_PATTERN.match(text):
+    if not DATE_PATTERN.fullmatch(text):
         raise error
     try:
         day = date.fromisoformat(text)

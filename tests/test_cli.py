@@ -236,3 +236,9 @@ def test_reveil_does_not_overwrite_corrupt_reglages(tmp_path):
     assert "JSON invalide" in result.stderr
     assert "Traceback" not in result.stderr
     assert (project / "reglages.json").read_text(encoding="utf-8") == "{"
+
+
+def test_date_with_non_latin_digits_is_rejected(tmp_path):
+    result = run_cli(["ce-soir", "--date", "٢٠٢٧-01-20"], make_project(tmp_path))
+    assert result.returncode == 1
+    assert "date invalide" in result.stderr

@@ -314,3 +314,24 @@ def test_settings_invalid_wake_time_in_file_is_an_error(bad_time, tmp_path):
     path.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(SleepError, match="réveil du lundi"):
         load_settings(path)
+
+
+# Relecteur review of PR #4 (11/12): validation gaps.
+@pytest.mark.parametrize("text", ["07:30\n", "٠٧:٣٠", "07:30 "])
+def test_wake_time_rejects_trailing_newline_and_non_latin_digits(text):
+    with pytest.raises(SleepError, match="heure de réveil invalide"):
+        parse_wake_time(text)
+
+
+@pytest.mark.parametrize("text", ["7\n", "٧", "7.5\n"])
+def test_sleep_hours_rejects_trailing_newline_and_non_latin_digits(text):
+    with pytest.raises(SleepError, match="durée de sommeil invalide"):
+        parse_sleep_hours(text)
+
+
+def test_huge_min_sleep_in_file_is_a_clear_error(tmp_path):
+    path = tmp_path / "reglages.json"
+    reveil = {d: "07:30" for d in ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]}
+    path.write_text('{"reveil": %s, "sommeil_min_heures": 1%s}' % (json.dumps(reveil), "0" * 400), encoding="utf-8")
+    with pytest.raises(SleepError, match="sommeil_min_heures"):
+        load_settings(path)
