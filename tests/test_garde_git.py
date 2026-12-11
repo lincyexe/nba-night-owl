@@ -224,6 +224,21 @@ def test_merge_command_itself_does_not_invalidate_review(tmp_path):
     assert run_merge(command, transcript).returncode == 0
 
 
+def test_commit_before_merge_in_same_command_is_blocked(tmp_path):
+    # Bypass found by the relecteur on 11/12 in the previous fix.
+    command = 'git commit -am "x" && git push && gh pr merge 2 --merge'
+    entries = relecteur_run("toolu_1") + [bash_call("toolu_2", command)]
+    transcript = write_transcript(tmp_path, entries)
+    assert_blocked(run_merge(command, transcript))
+
+
+def test_only_the_last_identical_call_is_excluded(tmp_path):
+    command = "gh pr merge 2 --merge && git pull"
+    entries = relecteur_run("toolu_1") + [bash_call("toolu_2", command), bash_call("toolu_3", command)]
+    transcript = write_transcript(tmp_path, entries)
+    assert_blocked(run_merge(command, transcript))
+
+
 def test_merge_allowed_when_review_follows_last_commit(tmp_path):
     entries = [bash_call("toolu_0", 'git commit -m "fix: x"')] + relecteur_run("toolu_1")
     transcript = write_transcript(tmp_path, entries)

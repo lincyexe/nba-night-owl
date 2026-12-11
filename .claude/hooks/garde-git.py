@@ -158,7 +158,8 @@ def relecteur_ran(transcript_path, current_command=None):
 def _review_after_last_commit(transcript_path, current_command):
     pending = {}  # relecteur tool_use id -> position of the call
     reviews = []  # positions of relecteur calls that succeeded
-    last_commit = -1
+    commits = []  # positions of Bash calls that create commits
+    last_bash = None  # (position, command) of the last Bash call
     with open(transcript_path, encoding="utf-8") as transcript:
         for position, line in enumerate(transcript):
             try:
@@ -181,36 +182,36 @@ def _review_after_last_commit(transcript_path, current_command):
                         and block.get("id")
                     ):
                         pending[block["id"]] = position
-                    elif (
-                        block.get("name") == "Bash"
-                        and tool_input.get("command") != current_command
-                        and _is_commit(tool_input.get("command"))
-                    ):
-                        last_commit = position
+                    elif block.get("name") == "Bash":
+                        command = tool_input.get("command")
+                        last_bash = (position, command)
+                        if _is_commit(command):
+                            commits.append(position)
                 elif block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
                     if not block.get("is_error"):
                         reviews.append(pending[block["tool_use_id"]])
+    # The command being checked is the last Bash call: its own segments are
+    # judged by _commit_before_merge, not as a past commit.
+    if last_bash and last_bash[1] == current_command and commits and commits[-1] == last_bash[0]:
+        commits.pop()
+    last_commit = commits[-1] if commits else -1
     return any(review > last_commit for review in reviews)
+
+
+def _segment_is_commit(tokens):
+    tokens = strip_prefix(tokens)
+    return bool(tokens) and os.path.basename(tokens[0]) == "git" and (
+        git_subcommand(tokens[1:])[0] in COMMIT_CREATING
+    )
 
 
 def _is_commit(command):
     if not isinstance(command, str):
         return False
-    for tokens in segments(tokenize(command)):
-        tokens = strip_prefix(tokens)
-        if tokens and os.path.basename(tokens[0]) == "git":
-            if git_subcommand(tokens[1:])[0] in COMMIT_CREATING:
-                return True
-    return False
+    return any(_segment_is_commit(tokens) for tokens in segments(tokenize(command)))
 
 
-def check_merge(transcript_path, current_command):
-    if relecteur_ran(transcript_path, current_command):
-        return None
-    return "pas de fusion sans relecture : lancer d'abord l'agent relecteur."
-
-
-def check_gh(args, transcript_path):
+def _gh_positionals(args):
     positionals = []
     i = 0
     while i < len(args):
@@ -221,9 +222,38 @@ def check_gh(args, transcript_path):
         if not arg.startswith("-"):
             positionals.append(arg)
         i += 1
-    if positionals[:2] == ["pr", "merge"]:
-        return check_merge(transcript_path, TOP_LEVEL_COMMAND["value"])
-    if positionals[:1] == ["api"] and any(re.search(r"/merge\b", a) for a in positionals):
+    return positionals
+
+
+def _is_merge(positionals):
+    return positionals[:2] == ["pr", "merge"] or (
+        positionals[:1] == ["api"] and any(re.search(r"/merge\b", a) for a in positionals)
+    )
+
+
+def _commit_before_merge(command):
+    """True if the command creates a commit before it merges (unreviewed code)."""
+    if not isinstance(command, str):
+        return False
+    for tokens in segments(tokenize(command)):
+        stripped = strip_prefix(tokens)
+        if stripped and os.path.basename(stripped[0]) == "gh" and _is_merge(_gh_positionals(stripped[1:])):
+            return False
+        if _segment_is_commit(tokens):
+            return True
+    return False
+
+
+def check_merge(transcript_path, current_command):
+    if _commit_before_merge(current_command):
+        return "pas de commit dans la même commande avant une fusion : relire d'abord."
+    if relecteur_ran(transcript_path, current_command):
+        return None
+    return "pas de fusion sans relecture : lancer d'abord l'agent relecteur."
+
+
+def check_gh(args, transcript_path):
+    if _is_merge(_gh_positionals(args)):
         return check_merge(transcript_path, TOP_LEVEL_COMMAND["value"])
     return None
 
