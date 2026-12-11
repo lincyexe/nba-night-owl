@@ -196,8 +196,21 @@ def test_merge_blocked_when_fake_call_nested_in_other_tool(tmp_path):
     assert_blocked(run_merge("gh pr merge 2 --merge", transcript))
 
 
-def test_merge_blocked_when_code_committed_after_review(tmp_path):
-    entries = relecteur_run("toolu_1") + [bash_call("toolu_2", 'git commit -m "fix: x"')]
+@pytest.mark.parametrize(
+    "later_command",
+    [
+        'git commit -m "fix: x"',
+        "git -C . commit --amend --no-edit",
+        "git cherry-pick abc123",
+        "git revert HEAD",
+        "git merge feature/y",
+        "git rebase main",
+        "git pull",
+        "git am patch.mbox",
+    ],
+)
+def test_merge_blocked_when_code_committed_after_review(later_command, tmp_path):
+    entries = relecteur_run("toolu_1") + [bash_call("toolu_2", later_command)]
     transcript = write_transcript(tmp_path, entries)
     assert_blocked(run_merge("gh pr merge 2 --merge", transcript))
 

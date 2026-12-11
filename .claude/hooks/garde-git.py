@@ -35,6 +35,7 @@ ENV_ALLOWED_SUFFIXES = {"example", "sample", "template"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 PROTECTED = {"main", "refs/heads/main"}
 GH_OPTIONS_WITH_VALUE = {"-R", "--repo"}
+COMMIT_CREATING = {"commit", "cherry-pick", "revert", "merge", "rebase", "am", "pull"}
 
 
 def tokenize(command):
@@ -189,7 +190,7 @@ def _is_commit(command):
     for tokens in segments(tokenize(command)):
         tokens = strip_prefix(tokens)
         if tokens and os.path.basename(tokens[0]) == "git":
-            if git_subcommand(tokens[1:])[0] == "commit":
+            if git_subcommand(tokens[1:])[0] in COMMIT_CREATING:
                 return True
     return False
 
