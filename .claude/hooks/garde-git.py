@@ -35,6 +35,8 @@ ENV_ALLOWED_SUFFIXES = {"example", "sample", "template"}
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 PROTECTED = {"main", "refs/heads/main"}
 GH_OPTIONS_WITH_VALUE = {"-R", "--repo"}
+# The command Claude Code asked to run (set in main), excluded from the review check.
+TOP_LEVEL_COMMAND = {"value": None}
 COMMIT_CREATING = {"commit", "cherry-pick", "revert", "merge", "rebase", "am", "pull"}
 
 
@@ -134,8 +136,11 @@ def check_push(args, cwd):
     return None
 
 
-def relecteur_ran(transcript_path):
+def relecteur_ran(transcript_path, current_command=None):
     """True if a relecteur call succeeded after the last `git commit`.
+
+    `current_command` is the command being checked: Claude Code already wrote
+    it to the transcript, so it must not count as a commit made after review.
 
     Only the top-level content blocks of "assistant" (tool calls) and "user"
     (tool results) entries are read. A call counts once its result is in the
@@ -145,12 +150,12 @@ def relecteur_ran(transcript_path):
     if not isinstance(transcript_path, str) or not transcript_path:
         return False
     try:
-        return _review_after_last_commit(transcript_path)
+        return _review_after_last_commit(transcript_path, current_command)
     except Exception:
         return False
 
 
-def _review_after_last_commit(transcript_path):
+def _review_after_last_commit(transcript_path, current_command):
     pending = {}  # relecteur tool_use id -> position of the call
     reviews = []  # positions of relecteur calls that succeeded
     last_commit = -1
@@ -176,7 +181,11 @@ def _review_after_last_commit(transcript_path):
                         and block.get("id")
                     ):
                         pending[block["id"]] = position
-                    elif block.get("name") == "Bash" and _is_commit(tool_input.get("command")):
+                    elif (
+                        block.get("name") == "Bash"
+                        and tool_input.get("command") != current_command
+                        and _is_commit(tool_input.get("command"))
+                    ):
                         last_commit = position
                 elif block.get("type") == "tool_result" and block.get("tool_use_id") in pending:
                     if not block.get("is_error"):
@@ -195,8 +204,8 @@ def _is_commit(command):
     return False
 
 
-def check_merge(transcript_path):
-    if relecteur_ran(transcript_path):
+def check_merge(transcript_path, current_command):
+    if relecteur_ran(transcript_path, current_command):
         return None
     return "pas de fusion sans relecture : lancer d'abord l'agent relecteur."
 
@@ -213,9 +222,9 @@ def check_gh(args, transcript_path):
             positionals.append(arg)
         i += 1
     if positionals[:2] == ["pr", "merge"]:
-        return check_merge(transcript_path)
+        return check_merge(transcript_path, TOP_LEVEL_COMMAND["value"])
     if positionals[:1] == ["api"] and any(re.search(r"/merge\b", a) for a in positionals):
-        return check_merge(transcript_path)
+        return check_merge(transcript_path, TOP_LEVEL_COMMAND["value"])
     return None
 
 
@@ -288,6 +297,7 @@ def main():
         print("garde-git : entrée illisible, commande non vérifiée.", file=sys.stderr)
         return 0
 
+    TOP_LEVEL_COMMAND["value"] = command
     reason = check_command(command, payload.get("transcript_path"))
     if reason:
         print(PREFIX + reason, file=sys.stderr)

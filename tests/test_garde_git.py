@@ -215,6 +215,15 @@ def test_merge_blocked_when_code_committed_after_review(later_command, tmp_path)
     assert_blocked(run_merge("gh pr merge 2 --merge", transcript))
 
 
+def test_merge_command_itself_does_not_invalidate_review(tmp_path):
+    # Seen live on 11/12: Claude Code writes the call to the transcript before
+    # running the hook, and the merge command contained a `git pull`.
+    command = "gh pr merge 2 --merge && git switch main && git pull --ff-only"
+    entries = relecteur_run("toolu_1") + [bash_call("toolu_2", command)]
+    transcript = write_transcript(tmp_path, entries)
+    assert run_merge(command, transcript).returncode == 0
+
+
 def test_merge_allowed_when_review_follows_last_commit(tmp_path):
     entries = [bash_call("toolu_0", 'git commit -m "fix: x"')] + relecteur_run("toolu_1")
     transcript = write_transcript(tmp_path, entries)
