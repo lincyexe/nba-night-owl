@@ -6,13 +6,15 @@ User-facing errors go to stderr with exit code 1, never as a traceback.
 import argparse
 import re
 import sys
-from datetime import date, datetime
+import webbrowser
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from night_owl.labels import long_date, short_start
 from night_owl.nba import NbaError, update
+from night_owl.page import PageError, render_page, write_page
 from night_owl.schedule import PARIS, ScheduleError, games_of_night, load_games
 from night_owl.sleep import (
-    WEEKDAYS,
     Settings,
     SleepError,
     default_settings,
@@ -30,7 +32,7 @@ DEFAULT_DAYS = 7
 MAX_DAYS = 31
 DAYS_PATTERN = re.compile(r"[0-9]{1,2}")  # fullmatch, ASCII digits
 SETTINGS_PATH = Path("reglages.json")
-SHORT_WEEKDAYS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+DEFAULT_PAGE = "night-owl.html"
 
 
 class UsageError(Exception):
@@ -68,6 +70,12 @@ def build_parser():
     refresh.add_argument("--date", help="à partir du AAAA-MM-JJ (défaut : aujourd'hui à Paris)")
     refresh.add_argument("--jours", default=str(DEFAULT_DAYS),
                          help=f"nombre de jours à partir de la date (défaut : {DEFAULT_DAYS}, max {MAX_DAYS})")
+    web = commands.add_parser("page", help="les prochaines nuits sur une page web locale")
+    web.add_argument("--date", help="à partir de la nuit du AAAA-MM-JJ (défaut : aujourd'hui à Paris)")
+    web.add_argument("--jours", default=str(DEFAULT_DAYS),
+                     help=f"nombre de nuits (défaut : {DEFAULT_DAYS}, max {MAX_DAYS})")
+    web.add_argument("--out", default=DEFAULT_PAGE, help=f"fichier HTML (défaut : {DEFAULT_PAGE})")
+    web.add_argument("--sans-ouvrir", action="store_true", help="ne pas ouvrir le navigateur")
     return parser
 
 
@@ -84,10 +92,6 @@ def parse_day(text):
     return day
 
 
-def long_date(day):
-    return f"{WEEKDAYS[day.weekday()]} {day:%d/%m/%Y}"
-
-
 def format_night(games, day, settings=None):
     if not games:
         return f"Aucun match la nuit du {long_date(day)}."
@@ -98,7 +102,7 @@ def format_night(games, day, settings=None):
         start = game.start_paris
         game_verdict = verdict(game, settings)
         lines.append(
-            f"{SHORT_WEEKDAYS[start.weekday()]} {start:%d/%m %H:%M}  "
+            f"{short_start(start)}  "
             f"{game.away} @ {game.home} - {game.broadcaster_label} - {game_verdict}"
         )
     return "\n".join(lines)
@@ -158,8 +162,50 @@ def run_refresh(args, now, opener):
     return 0
 
 
-def main(argv=None, now=None, opener=None):
-    """Run the CLI and return the exit code. `now` is injectable for tests."""
+def parse_page_path(text):
+    """Only a real `.html` file name: never overwrite the calendar or the settings."""
+    if not text.endswith(".html") or Path(text).name == ".html" or "\x00" in text:
+        raise UsageError(f"fichier de sortie invalide \"{text}\", il doit finir par .html.")
+    return Path(text)
+
+
+def _update_time(path):
+    """Last `maj` (calendar modification time) in Paris, or None if unreadable."""
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime, PARIS)
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
+def run_page(args, now, browser_open):
+    out = parse_page_path(args.out)
+    day = parse_day(args.date) if args.date is not None else now.astimezone(PARIS).date()
+    days = parse_days(args.jours)
+    try:
+        day + timedelta(days=days)  # the last night ends the next day
+    except OverflowError:
+        raise UsageError("dates hors limites pour page.") from None
+    nights_days = [day + timedelta(days=offset) for offset in range(days)]
+    games = load_games(CALENDAR_PATH)
+    updated_at = _update_time(CALENDAR_PATH)
+    settings, used_defaults = load_settings(SETTINGS_PATH)
+    if used_defaults:
+        print("réglages par défaut utilisés", file=sys.stderr)
+    nights = [(night, games_of_night(games, night)) for night in nights_days]
+    write_page(out, render_page(nights, settings, used_defaults, updated_at))
+    print(f"Page écrite : {args.out}")
+    if not args.sans_ouvrir:
+        try:
+            opened = browser_open(out.resolve().as_uri())
+        except (webbrowser.Error, OSError, RuntimeError):
+            opened = False
+        if not opened:
+            print("Ouvre-la dans ton navigateur (navigateur introuvable).")
+    return 0
+
+
+def main(argv=None, now=None, opener=None, browser_open=None):
+    """Run the CLI and return the exit code. `now` and the I/O are injectable for tests."""
     now = now or datetime.now(PARIS)
     parser = build_parser()
     try:
@@ -172,7 +218,9 @@ def main(argv=None, now=None, opener=None):
             return run_sleep(args)
         if args.command == "maj":
             return run_refresh(args, now, opener)
-        raise UsageError("commande manquante. Commandes : ce-soir, reveil, sommeil, maj.")
-    except (UsageError, ScheduleError, SleepError, NbaError) as error:
+        if args.command == "page":
+            return run_page(args, now, browser_open or webbrowser.open)
+        raise UsageError("commande manquante. Commandes : ce-soir, reveil, sommeil, maj, page.")
+    except (UsageError, ScheduleError, SleepError, NbaError, PageError) as error:
         print(f"Erreur : {error}", file=sys.stderr)
         return 1

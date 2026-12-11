@@ -9,6 +9,7 @@ python3 -m night_owl maj                 # télécharge les matchs (D-1 à D+6),
 python3 -m night_owl reveil lundi 07:30  # ton heure de réveil, jour par jour
 python3 -m night_owl sommeil 7           # sommeil minimum en heures
 python3 -m night_owl ce-soir             # matchs de la nuit en heure de Paris : en direct ou replay
+python3 -m night_owl page                # les 7 prochaines nuits sur une page web locale (navigateur)
 python3 -m pytest                        # tests (sans réseau)
 ```
 
