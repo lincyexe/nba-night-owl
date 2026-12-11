@@ -98,20 +98,21 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - Branche `main` : jamais de commit ni de push direct. Une branche par changement (`feature/...`, `fix/...`, `docs/...`).
 - Commits au format Conventional Commits (`feat: ...`, `fix: ...`, `test: ...`, `docs: ...`).
 - Pour chaque changement : un test qui échoue d'abord, puis le code, puis la suite complète.
-- Claude peut commiter, pousser ses branches et ouvrir les PR. Seul l'humain fusionne dans `main`, après relecture du diff.
+- Claude peut commiter, pousser ses branches, ouvrir les PR et les fusionner (délégation du chef), seulement après que l'agent `relecteur` a tourné et que ses remarques sont traitées. Le chef garde la main : il peut refuser ou annuler une fusion.
 - Ordre des priorités : 1. des tests rouges sur `main` se réparent avant tout ; 2. l'étape en cours de la roadmap ; 3. le reste.
 
 ## Outils : quand les utiliser
 
-- Après toute modification de code, avant la PR : lancer l'agent `relecteur` et traiter ses remarques (installé à l'étape 0).
-- Pour démarrer une étape de la roadmap, utiliser le skill `nouvelle-etape` (installé à l'étape 0).
-- Hook en place (étape 0) : blocage des push vers `main`, des push forcés et de la lecture de `.env`.
+- Après toute modification de code, avant la PR : lancer l'agent `relecteur` (`.claude/agents/relecteur.md`) et traiter ses remarques.
+- Pour démarrer une étape de la roadmap, utiliser le skill `nouvelle-etape` (`.claude/skills/nouvelle-etape/SKILL.md`).
+- Pour les étapes qui produisent du HTML ou un fichier (3 et 4) : deuxième relecture sécurité par Gemini (Antigravity), en lecture seule.
+- Hook en place : `.claude/hooks/garde-git.py` (PreToolUse sur Bash) bloque les push vers `main`, les push forcés, les commits sur `main`, toute commande qui touche un fichier `.env`, et sert de porte de revue : `gh pr merge` n'est autorisé que si l'agent `relecteur` a tourné dans la session (lu dans la transcription). Testé par `tests/test_garde_git.py`. Limite connue : le hook ne voit que Bash, pas les outils Edit et Write. La lecture de `.env` par l'outil Read est refusée dans `.claude/settings.json`.
 - Une consigne donnée deux fois dans la conversation est écrite ici, avec sa date.
 
 ## Garde-fous
 
 - Ne jamais lire, afficher ni commiter de fichier `.env` ou de secret.
-- Ne jamais lancer `git push --force`, ni fusionner dans `main`.
+- Ne jamais lancer `git push --force`, ni pousser ou commiter directement sur `main`, ni fusionner une PR sans relecture par l'agent `relecteur`.
 - Demander avant d'installer une dépendance.
 - Pas de données personnelles réelles dans les exemples ni les tests : équipes et matchs fictifs ou publics, aucun nom de personne.
 
@@ -150,3 +151,7 @@ Ce que l'app ne fait pas, même si ça semble utile. Ne pas le proposer sans qu'
 - 11/12 : Claude commite et pousse ses branches lui-même ; l'humain garde la fusion dans `main` (origine : le chef).
 - 11/12 : "nuit du D" = D 18:00 -> D+1 12:00 heure de Paris ; sommeil minimum 7 h ; réglages par défaut si absents ; match sans résultat = "match reporté" (origine : questions des relecteurs Claude et Gemini sur la v1, tranchées par le chef).
 - 11/12 : ajout de l'étape 0 outils, des formats JSON, de la règle de langue et des commandes (origine : relecture Gemini de la v1, qui a vu que les outils et les formats n'étaient installés ni décrits nulle part).
+- 11/12 : pas de jour "off" : chaque jour a une heure de réveil (origine : le chef).
+- 11/12 : la PR #1 a été fusionnée par Claude sur ordre explicite du chef, écart à la règle "seul l'humain fusionne" ; à partir de l'étape 0, le hook bloque `gh pr merge` pour que la règle soit imposée et non seulement écrite (origine : le chef a laissé Claude trancher le point de décision du plan).
+- 11/12 : Claude fusionne lui-même les PR, par délégation du chef ; le blocage de `gh pr merge` devient une porte de revue (fusion autorisée seulement après l'agent `relecteur`) pour garder une règle imposée et non seulement écrite (origine : le chef, "modifie le hook pour ce projet et fais toi les choses").
+- 11/12 : un test qui vérifie un refus doit vérifier le message exact, pas seulement le code de sortie (origine : 14 tests du hook passaient alors que le script n'existait pas, car Python sort aussi en code 2 sur un fichier introuvable).
