@@ -1,0 +1,12 @@
+{
+  "reveil": {
+    "lundi": "07:30",
+    "mardi": "07:30",
+    "mercredi": "07:30",
+    "jeudi": "07:30",
+    "vendredi": "07:30",
+    "samedi": "09:00",
+    "dimanche": "09:00"
+  },
+  "sommeil_min_heures": 7
+}

@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 NEW_YORK = ZoneInfo("America/New_York")
 PARIS = ZoneInfo("Europe/Paris")
 START_FORMAT = "%Y-%m-%dT%H:%M"
-START_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+START_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}")  # fullmatch, ASCII digits
 REQUIRED_KEYS = ("id", "debut", "domicile", "exterieur")
 UNKNOWN_BROADCASTER = "diffuseur inconnu"
 NIGHT_START = time(18, 0)
@@ -56,6 +56,8 @@ def load_games(path):
         raise ScheduleError(f"{path} : JSON invalide (structure trop imbriquée).") from None
     except (OSError, UnicodeDecodeError) as error:
         raise ScheduleError(f"{path} : lecture impossible ({error}).") from None
+    except ValueError:  # e.g. an integer over 4300 digits; after UnicodeDecodeError
+        raise ScheduleError(f"{path} : JSON invalide (valeur illisible).") from None
 
     if not isinstance(raw, list):
         raise ScheduleError(f"{path} : le calendrier doit être une liste de matchs.")
@@ -82,7 +84,7 @@ def _parse_start(path, label, value):
         f"{path} : {label}, \"debut\" doit être au format AAAA-MM-JJTHH:MM "
         f"(heure de New York, sans fuseau), reçu \"{value}\"."
     )
-    if not isinstance(value, str) or not START_PATTERN.match(value):
+    if not isinstance(value, str) or not START_PATTERN.fullmatch(value):
         raise error
     try:
         naive = datetime.strptime(value, START_FORMAT)
